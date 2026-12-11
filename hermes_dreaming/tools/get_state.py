@@ -14,11 +14,10 @@ Returns a JSON-serialisable dict with:
 
 from typing import Any
 
-from ..dreams_md import open_run
 from ..memory_io import read_both
 from ..session_reader import list_recent
 from ..sidecar import read_candidates
-from ..state import ensure_current_run, read as read_state
+from ..state import resolve_run_owner, read as read_state
 from ..config import load as load_config
 
 SCHEMA = {
@@ -34,21 +33,19 @@ SCHEMA = {
             "ensure_run": {
                 "type": "boolean",
                 "description": (
-                    "When true (default), bootstrap current_run if missing so downstream "
-                    "dreaming_* tool calls are bound to a generated run_id."
+                    "Deprecated; a run must already be explicitly started."
                 ),
             },
             "dry_run": {
                 "type": "boolean",
                 "description": (
-                    "Used only when ensure_run=true and no current_run exists. "
-                    "false for live runs, true for review mode."
+                    "Deprecated; the active run determines its mode."
                 ),
             },
             "instructions": {
                 "type": "string",
                 "description": (
-                    "Optional run focus persisted when ensure_run bootstraps a run."
+                    "Deprecated; set instructions when starting the run."
                 ),
             },
         },
@@ -59,19 +56,9 @@ SCHEMA = {
 
 @guarded_entrypoint
 def handler(_params: dict[str, Any], **ctx) -> dict[str, Any]:
-    ensure_run = _params.get("ensure_run", True)
-    dry_run = bool(_params.get("dry_run", False))
-    instructions = (_params.get("instructions", "") or "").strip()
-
-    if ensure_run:
-        state_before = read_state()
-        if not state_before.get("current_run"):
-            ensure_current_run(
-                dry_run=dry_run,
-                instructions=instructions,
-                owner_session_id=(ctx.get("session_id") or None),
-            )
-            open_run(dry_run=dry_run)
+    current, error = resolve_run_owner(ctx.get("session_id"))
+    if error:
+        return {"error": error}
 
     cfg = load_config()
     files = read_both()

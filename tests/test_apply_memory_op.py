@@ -79,8 +79,7 @@ def isolated_paths(tmp_path, monkeypatch):
         if hasattr(mod, "RUNS_DIR"):
             monkeypatch.setattr(mod, "RUNS_DIR", dream_dir / "runs")
 
-    # Patch lock file
-    monkeypatch.setattr(_tool, "_LOCK_FILE", dream_dir / "memory_mutations.lock")
+    # The state lock follows the patched STATE_JSON path.
 
     # Yield references the test can use
     yield {
@@ -125,6 +124,7 @@ def _set_dry_run(dream_dir: Path, run_id: str = "2099-01-01T03:00:00+00:00") -> 
             "current_run": {
                 "started_at": run_id,
                 "dry_run": True,
+                "owner_session_id": _OWNER,
                 "changes_applied": 0,
                 "adds_applied": 0,
                 "new_chars_added": 0,
@@ -193,6 +193,25 @@ def test_owner_session_can_mutate_live_run(isolated_paths):
     result = _handler(_base_params(score=0.91))
     assert result["applied"] is True
     assert "- User avoids complex frameworks." in p["memory_md"].read_text(encoding="utf-8")
+
+
+def test_live_operation_rejects_replaced_run_with_same_owner(isolated_paths, monkeypatch):
+    p = isolated_paths
+    p["memory_md"].write_text("- Original.\n")
+    _set_live_run(p["dream_dir"])
+    original = _tool.validate_op
+
+    def replace_run(*args, **kwargs):
+        result = original(*args, **kwargs)
+        _state.start_run(dry_run=False, owner_session_id=_OWNER)
+        return result
+
+    monkeypatch.setattr(_tool, "validate_op", replace_run)
+    result = _handler(_base_params())
+    assert result["applied"] is False
+    assert "run" in result["error"]
+    assert p["memory_md"].read_text() == "- Original.\n"
+    assert not p["promotions"].exists()
 
 
 class TestDryRun:

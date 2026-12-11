@@ -216,8 +216,8 @@ def test_finish_run_folds_in_sections(isolated_paths):
 # ---------------------------------------------------------------------------
 
 def test_finalize_tool_defaults_error_type_when_unsuccessful(isolated_paths):
-    run_ts = _state.start_run(dry_run=False, instructions="")
-    result = _finalize.handler({"success": False, "dry_run": False})
+    run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
+    result = _finalize.handler({"success": False, "dry_run": False}, session_id="owner")
     rec = _load_run(isolated_paths["runs_dir"], run_ts)
 
     assert rec["status"] == "failed"
@@ -227,13 +227,13 @@ def test_finalize_tool_defaults_error_type_when_unsuccessful(isolated_paths):
 
 
 def test_finalize_tool_coerces_unknown_error_type(isolated_paths):
-    run_ts = _state.start_run(dry_run=False, instructions="")
+    run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
     _finalize.handler({
         "success": False,
         "dry_run": False,
         "error_type": "made_up_thing",
         "error_message": "real reason",
-    })
+    }, session_id="owner")
     rec = _load_run(isolated_paths["runs_dir"], run_ts)
 
     assert rec["error"]["type"] == "internal_error"
@@ -243,44 +243,40 @@ def test_finalize_tool_coerces_unknown_error_type(isolated_paths):
 
 
 def test_finalize_tool_accepts_known_error_type(isolated_paths):
-    run_ts = _state.start_run(dry_run=False, instructions="")
+    run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
     _finalize.handler({
         "success": False,
         "dry_run": False,
         "error_type": "tool_error",
         "error_message": "stage_candidates raised",
-    })
+    }, session_id="owner")
     rec = _load_run(isolated_paths["runs_dir"], run_ts)
 
     assert rec["error"] == {"type": "tool_error", "message": "stage_candidates raised"}
 
 
 def test_finalize_tool_success_leaves_no_error(isolated_paths):
-    run_ts = _state.start_run(dry_run=False, instructions="")
+    run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
     _finalize.handler({
         "success": True,
         "dry_run": False,
         "changes_applied": 1,
         "candidates_staged": 2,
         "candidates_rejected": 1,
-    })
+    }, session_id="owner")
     rec = _load_run(isolated_paths["runs_dir"], run_ts)
 
     assert rec["status"] == "completed"
     assert rec["error"] is None
 
 
-def test_finalize_tool_bootstraps_missing_current_run(isolated_paths):
+def test_finalize_tool_rejects_missing_current_run(isolated_paths):
     result = _finalize.handler({
         "success": True,
         "dry_run": False,
         "changes_applied": 0,
         "candidates_staged": 0,
         "candidates_rejected": 0,
-    })
-    run_id = result["run_id"]
-    assert run_id != "unknown"
-
-    rec = _load_run(isolated_paths["runs_dir"], run_id)
-    assert rec["status"] == "completed"
-    assert rec["dry_run"] is False
+    }, session_id="owner")
+    assert result == {"error": "no active Dreaming run"}
+    assert list(isolated_paths["runs_dir"].iterdir()) == []

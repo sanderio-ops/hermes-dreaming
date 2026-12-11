@@ -11,8 +11,8 @@ current run record so DREAMS.md can be regenerated from runs/.
 
 from typing import Any
 
-from ..dreams_md import open_run, write_section
-from ..state import append_section, ensure_current_run, read as read_state
+from ..dreams_md import write_section
+from ..state import append_section, resolve_run_owner
 
 SCHEMA = {
     "name": "dreaming_write_dream_report",
@@ -40,7 +40,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
-def handler(params: dict[str, Any], **_) -> dict[str, Any]:
+def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     section = params.get("section", "")
     markdown = params.get("markdown", "")
 
@@ -49,22 +49,16 @@ def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     if not markdown:
         return {"error": "'markdown' is required"}
 
-    state = read_state()
-    if not state.get("current_run"):
-        # Defensive bootstrap for tool-only runs (e.g. cron-delivered prompt text).
-        ensure_current_run(
-            dry_run=False,
-            instructions="auto-started by dreaming_write_dream_report",
-        )
-        open_run(dry_run=False)
+    current, error = resolve_run_owner(ctx.get("session_id"))
+    if error:
+        return {"error": error}
 
     try:
         markdown = write_section(section, markdown)
     except ValueError as e:
         return {"error": str(e)}
 
-    state = read_state()
-    run_ts = state.get("current_run", {}).get("started_at")
+    run_ts = current.get("started_at")
     if run_ts:
         append_section(run_ts, section, markdown)
 

@@ -26,6 +26,14 @@ A successful run may produce **zero durable writes**. The goal is highest future
 
 **Profile limitation:** Dreaming captures its home at import time. Set `HERMES_HOME` before starting Hermes to use a profile. Context-local switches to another home in the same process are not supported: commands, tools and the session hook fail closed instead of accessing either profile. Use a separate process for each home. This guard covers plugin entry points, not direct calls to internal storage helpers.
 
+**Ownership and concurrency limitations:** Agent tools require an explicitly started
+run owned by the caller's session; absent or ownerless runs are rejected. Integration
+paths that do not supply a session ID cannot complete a cycle. Run replacement and
+sidecar/report writes are not transactionally isolated from every concurrent tool
+call; crash recovery is not atomic across state, memory, and audit files. Writers
+outside Dreaming do not take its state lock and can race memory updates. These are
+open blockers, not guarantees of safe operation.
+
 ## Experimental installation example
 
 For an isolated test only, use the public `sanderio-ops/hermes-dreaming` fork

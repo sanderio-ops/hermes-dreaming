@@ -11,7 +11,7 @@ by content hash so repeated runs do not accumulate duplicates.
 from typing import Any
 
 from ..sidecar import append_candidates
-from ..state import ensure_current_run, read as read_state
+from ..state import resolve_run_owner
 
 SCHEMA = {
     "name": "dreaming_stage_candidates",
@@ -79,16 +79,14 @@ SCHEMA = {
 
 
 @guarded_entrypoint
-def handler(params: dict[str, Any], **_) -> dict[str, Any]:
+def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     candidates = params.get("candidates", [])
     if not isinstance(candidates, list):
         return {"error": "'candidates' must be a list"}
 
-    state = read_state()
-    current = state.get("current_run") or ensure_current_run(
-        dry_run=False,
-        instructions="auto-started by dreaming_stage_candidates",
-    )
+    current, error = resolve_run_owner(ctx.get("session_id"))
+    if error:
+        return {"error": error}
     run_id = current.get("started_at", "unknown")
 
     added, skipped = append_candidates(candidates, run_id=run_id)

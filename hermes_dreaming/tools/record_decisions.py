@@ -11,7 +11,7 @@ to decisions.jsonl for audit. Does not mutate durable memory.
 from typing import Any
 
 from ..sidecar import append_decisions
-from ..state import ensure_current_run, read as read_state
+from ..state import resolve_run_owner
 
 SCHEMA = {
     "name": "dreaming_record_decisions",
@@ -120,7 +120,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
-def handler(params: dict[str, Any], **_) -> dict[str, Any]:
+def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     phase = params.get("phase", "Deep")
     decisions = params.get("decisions", [])
     themes = params.get("themes", [])
@@ -129,11 +129,9 @@ def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     if not isinstance(decisions, list):
         return {"error": "'decisions' must be a list"}
 
-    state = read_state()
-    current = state.get("current_run") or ensure_current_run(
-        dry_run=False,
-        instructions="auto-started by dreaming_record_decisions",
-    )
+    current, error = resolve_run_owner(ctx.get("session_id"))
+    if error:
+        return {"error": error}
     run_id = current.get("started_at", "unknown")
 
     extra = {}

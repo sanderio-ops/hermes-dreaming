@@ -2,21 +2,41 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
 from functools import wraps
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterator
 from filelock import FileLock
 
 from .paths import STATE_JSON, RUNS_DIR
 
 logger = logging.getLogger(__name__)
 
+_STATE_LOCK_TIMEOUT = 10
+
+
+def _state_lock() -> FileLock:
+    return FileLock(str(STATE_JSON) + ".lock", timeout=_STATE_LOCK_TIMEOUT)
+
+
+@contextmanager
+def locked_state() -> Iterator[None]:
+    """Hold the single lock guarding every state.json read-modify-write.
+
+    ``start_run`` / ``finish_run`` / ``record_session_pointer`` serialize on
+    this lock. ``apply_memory_op._apply_live`` must acquire the *same* lock
+    (not a private ``memory_mutations.lock``) so its counter updates cannot
+    race a concurrent finalize and lose an update.
+    """
+    STATE_JSON.parent.mkdir(parents=True, exist_ok=True)
+    with _state_lock():
+        yield
+
 
 def _serialized(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
-        STATE_JSON.parent.mkdir(parents=True, exist_ok=True)
-        with FileLock(str(STATE_JSON) + ".lock", timeout=10):
+        with locked_state():
             return fn(*args, **kwargs)
     return wrapped
 
@@ -95,33 +115,32 @@ def read() -> dict[str, Any]:
         raise
 
 
-def ensure_current_run(
-    dry_run: bool = False,
-    instructions: str = "",
-    owner_session_id: str | None = None,
-) -> dict[str, Any]:
-    """
-    Ensure state has an active current_run and return it.
+def resolve_run_owner(session_id: str | None) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate the active run's ownership without mutating state.
 
-    This is a defensive fallback for environments where `/dreaming run`
-    might reach tools directly (e.g. cron-delivered prompt text) without
-    first passing through orchestration.build().
+    Returns ``(current_run, None)`` when an active run exists, carries an
+    ``owner_session_id``, and ``session_id`` matches it. Otherwise returns
+    ``(None, reason)``, failing closed for:
+      - no active run,
+      - an ownerless run (legacy state or a stale ``current_run`` left by a
+        crashed cycle), or
+      - a caller whose session id differs from (or is absent against) the
+        recorded owner.
+
+    Callers that write sidecars, finalize a run, or mutate durable memory must
+    use this (or ``authorize_live_mutation``) instead of bootstrapping a fresh
+    run — no tool may fabricate an ownerless ``current_run``.
     """
     state = read()
     current = state.get("current_run")
-    if isinstance(current, dict) and current.get("started_at"):
-        return current
-
-    run_ts = start_run(dry_run=dry_run, instructions=instructions, owner_session_id=owner_session_id)
-    return {
-        "id": run_ts,
-        "status": "running",
-        "dry_run": dry_run,
-        "instructions": instructions,
-        "created_at": run_ts,
-        "started_at": run_ts,
-        "owner_session_id": owner_session_id,
-    }
+    if not isinstance(current, dict) or not current.get("started_at"):
+        return None, "no active Dreaming run"
+    owner = current.get("owner_session_id")
+    if not owner:
+        return None, "run has no owning session"
+    if not session_id or session_id != owner:
+        return None, "session is not authorized for this run"
+    return current, None
 
 
 def write(data: dict[str, Any]) -> None:
@@ -234,15 +253,9 @@ def authorize_live_mutation(session_id: str | None) -> tuple[bool, str | None]:
     ``current_run`` left behind by a crashed cycle) fails closed; so does a
     caller with no session id at all.
     """
-    state = read()
-    current = state.get("current_run")
-    if not isinstance(current, dict) or not current.get("started_at"):
-        return False, "no active Dreaming run"
+    current, err = resolve_run_owner(session_id)
+    if current is None or err is not None:
+        return False, err or "no active Dreaming run"
     if current.get("dry_run") is True:
         return False, "run is dry-run"
-    owner = current.get("owner_session_id")
-    if not owner:
-        return False, "run has no owning session"
-    if not session_id or session_id != owner:
-        return False, "session is not authorized for this run"
     return True, None

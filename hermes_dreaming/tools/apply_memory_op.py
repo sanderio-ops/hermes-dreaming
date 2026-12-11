@@ -25,8 +25,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import filelock
-
 from ..config import load as load_config
 from ..memory_io import (
     MutationResult,
@@ -40,14 +38,19 @@ from ..memory_io import (
 )
 from ..paths import (
     BACKUPS_DIR,
-    DREAMING_DIR,
     MEMORY_MD,
     USER_MD,
     ensure_dirs,
 )
 from ..scoring import ProposedOp, validate_op, thresholds_for_prompt
 from ..sidecar import append_decisions, append_promotion, existing_promotion_hashes
-from ..state import authorize_live_mutation, read as read_state, write as write_state
+from ..state import (
+    authorize_live_mutation,
+    locked_state,
+    read as read_state,
+    resolve_run_owner,
+    write as write_state,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,9 +115,6 @@ SCHEMA = {
     },
 }
 
-_LOCK_FILE = DREAMING_DIR / "memory_mutations.lock"
-
-
 def _content_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
@@ -157,7 +157,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     ensure_dirs()
     state = read_state()
     cfg = load_config()
-    session_id = (ctx.get("session_id") or "").strip()
+    session_id = (ctx.get("session_id") or "").strip() or None
 
     run_info = state.get("current_run")
     if not isinstance(run_info, dict) or not run_info.get("started_at"):
@@ -171,6 +171,17 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
         }
     dry_run = bool(run_info.get("dry_run", False))
     run_id = run_info.get("started_at", "unknown")
+
+    # Ownership gate — applies to dry-run proposals too, since they write the
+    # decisions sidecar. An ownerless run or a mismatched/absent session fails
+    # closed before any state is touched.
+    _, owner_err = resolve_run_owner(session_id)
+    if owner_err:
+        return {
+            "applied": False,
+            "dry_run": dry_run,
+            "error": f"authorization failed: {owner_err}",
+        }
 
     op_str = params.get("op", "")
     target = params.get("target", "")
@@ -236,26 +247,34 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
             "hash": op_hash,
         }
 
-    authorized, auth_err = authorize_live_mutation(session_id)
-    if not authorized:
-        return {"applied": False, "dry_run": False, "error": f"authorization failed: {auth_err}"}
-
-    return _apply_live(proposed, op_hash, run_id, cfg)
+    return _apply_live(proposed, op_hash, session_id, run_id, cfg)
 
 
 def _apply_live(
     proposed: ProposedOp,
     op_hash: str,
-    run_id: str,
+    session_id: str | None,
+    expected_run_id: str,
     cfg: Any,
 ) -> dict[str, Any]:
     max_changes = getattr(cfg, "max_changes_per_run", 3)
     max_adds = getattr(cfg, "max_adds_per_run", 1)
     max_new_chars = getattr(cfg, "max_new_chars_per_run", 250)
 
-    with filelock.FileLock(str(_LOCK_FILE), timeout=10):
+    # Serialize on the *state.json* lock (not a private mutation lock) so the
+    # read-modify-write of ``current_run`` counters cannot lose an update to a
+    # concurrent ``finish_run``. Re-authorize under the lock to close the
+    # TOCTOU window between the handler's check and the actual mutation.
+    with locked_state():
+        authorized, auth_err = authorize_live_mutation(session_id)
+        if not authorized:
+            return {"applied": False, "dry_run": False, "error": f"authorization failed: {auth_err}"}
+
         state = read_state()
         run_info = state.get("current_run", {})
+        run_id = run_info.get("started_at", "unknown")
+        if run_id != expected_run_id:
+            return {"applied": False, "dry_run": False, "error": "authorization failed: run changed"}
         changes_applied = run_info.get("changes_applied", 0)
         adds_applied = run_info.get("adds_applied", 0)
         new_chars_added = run_info.get("new_chars_added", 0)
