@@ -164,6 +164,9 @@ HOME="$SCRATCH/home" HERMES_HOME="$SCRATCH/home/profile" \
 
 `DREAMING_TEST_DEPS` is added only to the isolated subprocess import path. Missing
 dependencies and subprocess errors fail the tests; they are not skipped. The
+cron-installation tests also import Hermes' `cron` module: add the Hermes source
+tree and its compatible site-packages directory to `PYTHONPATH`, as described
+below, when running those tests. The
 surface harness captures CLI/gateway injection, then explicitly passes the prompt
 and session ID into the real agent loop; it is not a full interactive UI test.
 
