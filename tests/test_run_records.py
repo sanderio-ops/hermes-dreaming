@@ -64,6 +64,53 @@ def _load_run(runs_dir: Path, run_ts: str) -> dict:
 # start_run / finish_run schema
 # ---------------------------------------------------------------------------
 
+def test_stale_finish_cannot_clear_newer_run(isolated_paths):
+    first = _state.start_run(dry_run=True)
+    second = _state.start_run(dry_run=True)
+    with pytest.raises(ValueError, match="run mismatch"):
+        _state.finish_run(first, {"success": True})
+    assert _state.read()["current_run"]["started_at"] == second
+    assert _load_run(isolated_paths["runs_dir"], first)["status"] == "running"
+
+
+def test_start_run_records_owner_session_id(isolated_paths):
+    run_ts = _state.start_run(dry_run=False, owner_session_id="sess-42")
+    current = _state.read()["current_run"]
+    assert current["started_at"] == run_ts
+    assert current["owner_session_id"] == "sess-42"
+
+
+def test_authorize_live_mutation_matrix(isolated_paths):
+    _state.start_run(dry_run=False, owner_session_id="sess-42")
+    ok, _ = _state.authorize_live_mutation("sess-42")
+    assert ok is True
+
+    # Wrong session
+    ok, err = _state.authorize_live_mutation("sess-other")
+    assert ok is False and "not authorized" in err
+
+    # No session id at all
+    ok, err = _state.authorize_live_mutation(None)
+    assert ok is False and "not authorized" in err
+
+
+def test_authorize_live_ownerless_run_fails_closed(isolated_paths):
+    _state.start_run(dry_run=False, owner_session_id=None)
+    ok, err = _state.authorize_live_mutation("sess-42")
+    assert ok is False and "no owning session" in err
+
+
+def test_authorize_live_dry_run_never_mutates(isolated_paths):
+    _state.start_run(dry_run=True, owner_session_id="sess-42")
+    ok, err = _state.authorize_live_mutation("sess-42")
+    assert ok is False and "dry-run" in err
+
+
+def test_authorize_live_no_run(isolated_paths):
+    ok, err = _state.authorize_live_mutation("sess-42")
+    assert ok is False and "no active" in err
+
+
 def test_start_run_writes_initial_running_record(isolated_paths):
     run_ts = _state.start_run(dry_run=False, instructions="focus on X")
     rec = _load_run(isolated_paths["runs_dir"], run_ts)

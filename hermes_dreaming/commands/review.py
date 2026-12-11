@@ -13,5 +13,5 @@ from ..orchestration import build
 
 
 @guarded_entrypoint
-def handle(args: str = "") -> str:
-    return build(dry_run=True, instructions=args)
+def handle(args: str = "", *, session_id: str = "") -> str:
+    return build(dry_run=True, instructions=args, owner_session_id=session_id or None)

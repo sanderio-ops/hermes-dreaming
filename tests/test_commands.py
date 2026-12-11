@@ -15,26 +15,26 @@ import hermes_dreaming.commands.review as _review_cmd
 def test_run_handle_passes_instructions_to_build():
     with patch("hermes_dreaming.commands.run.build", return_value="prompt") as mock_build:
         result = _run_cmd.handle("focus on coding-style preferences")
-    mock_build.assert_called_once_with(dry_run=False, instructions="focus on coding-style preferences")
+    mock_build.assert_called_once_with(dry_run=False, instructions="focus on coding-style preferences", owner_session_id=None)
     assert result == "prompt"
 
 
 def test_run_handle_passes_empty_string_by_default():
     with patch("hermes_dreaming.commands.run.build", return_value="prompt") as mock_build:
         result = _run_cmd.handle()
-    mock_build.assert_called_once_with(dry_run=False, instructions="")
+    mock_build.assert_called_once_with(dry_run=False, instructions="", owner_session_id=None)
     assert result == "prompt"
 
 
 def test_review_handle_passes_instructions_to_build():
     with patch("hermes_dreaming.commands.review.build", return_value="prompt") as mock_build:
         result = _review_cmd.handle("ignore debugging notes")
-    mock_build.assert_called_once_with(dry_run=True, instructions="ignore debugging notes")
+    mock_build.assert_called_once_with(dry_run=True, instructions="ignore debugging notes", owner_session_id=None)
     assert result == "prompt"
 
 
 def test_review_handle_passes_empty_string_by_default():
     with patch("hermes_dreaming.commands.review.build", return_value="prompt") as mock_build:
         result = _review_cmd.handle()
-    mock_build.assert_called_once_with(dry_run=True, instructions="")
+    mock_build.assert_called_once_with(dry_run=True, instructions="", owner_session_id=None)
     assert result == "prompt"

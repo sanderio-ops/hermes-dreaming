@@ -2,12 +2,23 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import wraps
 from datetime import datetime, timezone
 from typing import Any
+from filelock import FileLock
 
 from .paths import STATE_JSON, RUNS_DIR
 
 logger = logging.getLogger(__name__)
+
+
+def _serialized(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        STATE_JSON.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(STATE_JSON) + ".lock", timeout=10):
+            return fn(*args, **kwargs)
+    return wrapped
 
 RUN_SCHEMA_VERSION = 1
 
@@ -84,7 +95,11 @@ def read() -> dict[str, Any]:
         raise
 
 
-def ensure_current_run(dry_run: bool = False, instructions: str = "") -> dict[str, Any]:
+def ensure_current_run(
+    dry_run: bool = False,
+    instructions: str = "",
+    owner_session_id: str | None = None,
+) -> dict[str, Any]:
     """
     Ensure state has an active current_run and return it.
 
@@ -97,7 +112,7 @@ def ensure_current_run(dry_run: bool = False, instructions: str = "") -> dict[st
     if isinstance(current, dict) and current.get("started_at"):
         return current
 
-    run_ts = start_run(dry_run=dry_run, instructions=instructions)
+    run_ts = start_run(dry_run=dry_run, instructions=instructions, owner_session_id=owner_session_id)
     return {
         "id": run_ts,
         "status": "running",
@@ -105,6 +120,7 @@ def ensure_current_run(dry_run: bool = False, instructions: str = "") -> dict[st
         "instructions": instructions,
         "created_at": run_ts,
         "started_at": run_ts,
+        "owner_session_id": owner_session_id,
     }
 
 
@@ -113,6 +129,7 @@ def write(data: dict[str, Any]) -> None:
     STATE_JSON.write_text(json.dumps(data, indent=2))
 
 
+@_serialized
 def record_session_pointer(session_id: str) -> None:
     """Append a lightweight session pointer from on_session_finalize hook."""
     state = read()
@@ -123,8 +140,18 @@ def record_session_pointer(session_id: str) -> None:
     write(state)
 
 
-def start_run(dry_run: bool = False, instructions: str = "") -> str:
-    """Record run start, return ISO timestamp used as run ID."""
+@_serialized
+def start_run(
+    dry_run: bool = False,
+    instructions: str = "",
+    owner_session_id: str | None = None,
+) -> str:
+    """Record run start, return ISO timestamp used as run ID.
+
+    ``owner_session_id`` binds the run to the Hermes session that started it,
+    so a tool dispatched from any other session cannot ride the run's live
+    (mutating) permissions.
+    """
     ts = _now_iso()
     current = {
         "id": ts,
@@ -132,6 +159,7 @@ def start_run(dry_run: bool = False, instructions: str = "") -> str:
         "dry_run": dry_run,
         "instructions": instructions,
         "created_at": ts,
+        "owner_session_id": owner_session_id,
     }
     state = read()
     state["current_run"] = {**current, "started_at": ts}
@@ -149,6 +177,7 @@ def start_run(dry_run: bool = False, instructions: str = "") -> str:
     return ts
 
 
+@_serialized
 def finish_run(
     run_ts: str,
     summary: dict[str, Any],
@@ -157,6 +186,8 @@ def finish_run(
     """Persist run record and update state after a completed run."""
     state = read()
     current = state.get("current_run") or {}
+    if current.get("started_at") != run_ts:
+        raise ValueError("run mismatch: refusing to finalize a different or absent run")
     success = bool(summary.get("success")) and error is None
 
     summary_payload = {
@@ -192,3 +223,26 @@ def finish_run(
         "error": error,
     }
     write(state)
+
+
+def authorize_live_mutation(session_id: str | None) -> tuple[bool, str | None]:
+    """Decide whether ``session_id`` may mutate durable memory for the active run.
+
+    Live (non-dry-run) mutation is authorized only when the current run has a
+    recorded ``owner_session_id`` and ``session_id`` matches it. A run with no
+    owner (legacy state, a run created without session context, or a stale
+    ``current_run`` left behind by a crashed cycle) fails closed; so does a
+    caller with no session id at all.
+    """
+    state = read()
+    current = state.get("current_run")
+    if not isinstance(current, dict) or not current.get("started_at"):
+        return False, "no active Dreaming run"
+    if current.get("dry_run") is True:
+        return False, "run is dry-run"
+    owner = current.get("owner_session_id")
+    if not owner:
+        return False, "run has no owning session"
+    if not session_id or session_id != owner:
+        return False, "session is not authorized for this run"
+    return True, None

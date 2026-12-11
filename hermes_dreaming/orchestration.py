@@ -242,7 +242,11 @@ def _format_instructions_section(instructions: str) -> str:
     )
 
 
-def build(dry_run: bool = False, instructions: str = "") -> str:
+def build(
+    dry_run: bool = False,
+    instructions: str = "",
+    owner_session_id: str | None = None,
+) -> str:
     """
     Build and return the full orchestration prompt.
 
@@ -250,6 +254,9 @@ def build(dry_run: bool = False, instructions: str = "") -> str:
 
     `instructions` is an optional free-text focus for this run. When empty,
     `DreamingConfig.instructions` from `~/.hermes/config.yaml` is used.
+
+    `owner_session_id` (the Hermes session that issued the command) is bound to
+    the run so only that session's tool calls can apply live mutations.
     """
     ensure_dirs()
     cfg = load_config()
@@ -259,7 +266,11 @@ def build(dry_run: bool = False, instructions: str = "") -> str:
     prior_candidates = read_candidates()
 
     # Record run start (idempotent if already started)
-    run_ts = start_run(dry_run=dry_run, instructions=effective_instructions)
+    run_ts = start_run(
+        dry_run=dry_run,
+        instructions=effective_instructions,
+        owner_session_id=owner_session_id,
+    )
     open_run(dry_run=dry_run)
 
     # Build capacity warning if needed

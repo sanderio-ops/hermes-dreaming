@@ -140,7 +140,7 @@ def register(ctx) -> None:
     require_active_profile()
     ensure_dirs()
 
-    def _handle_slash(raw_args: str) -> str:
+    def _handle_slash(raw_args: str, *, session_id: str = "", session_key: str = "") -> str:
         try:
             require_active_profile()
         except ProfileMismatchError as exc:
@@ -158,14 +158,14 @@ def register(ctx) -> None:
         if sub == "run":
             from .commands.run import handle
             instructions = raw_args[len("run"):].strip()
-            prompt = handle(instructions)
+            prompt = handle(instructions, session_id=session_id)
             ctx.inject_message(prompt)
             return "Dreaming cycle started (live). Running Light → Deep → REM…"
 
         if sub == "review":
             from .commands.review import handle
             instructions = raw_args[len("review"):].strip()
-            prompt = handle(instructions)
+            prompt = handle(instructions, session_id=session_id)
             ctx.inject_message(prompt)
             return "Dreaming cycle started (dry-run). Running Light → Deep → REM…"
 

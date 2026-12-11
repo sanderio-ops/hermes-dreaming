@@ -31,7 +31,8 @@ from hermes_dreaming.tools.apply_memory_op import handler
 assert 'profile' in memory_io.read('memory').raw
 state.write({'recent_session_ids': ['profile-session']})
 assert state.read()['recent_session_ids'] == ['profile-session']
-result = handler({'op': 'add', 'target': 'memory', 'new_text': '- added', 'reason': 'useful', 'sources': ['s'], 'score': 0.99})
+state.start_run(dry_run=False, instructions='', owner_session_id='owner')
+result = handler({'op': 'add', 'target': 'memory', 'new_text': '- added', 'reason': 'useful', 'sources': ['s'], 'score': 0.99}, session_id='owner')
 assert result['applied'], result
 assert '- added' in (root / 'memories' / 'MEMORY.md').read_text()
 backup = next((root / 'dreaming' / 'backups').iterdir())

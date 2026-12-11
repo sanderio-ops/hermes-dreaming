@@ -58,7 +58,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
-def handler(_params: dict[str, Any], **_) -> dict[str, Any]:
+def handler(_params: dict[str, Any], **ctx) -> dict[str, Any]:
     ensure_run = _params.get("ensure_run", True)
     dry_run = bool(_params.get("dry_run", False))
     instructions = (_params.get("instructions", "") or "").strip()
@@ -66,7 +66,11 @@ def handler(_params: dict[str, Any], **_) -> dict[str, Any]:
     if ensure_run:
         state_before = read_state()
         if not state_before.get("current_run"):
-            ensure_current_run(dry_run=dry_run, instructions=instructions)
+            ensure_current_run(
+                dry_run=dry_run,
+                instructions=instructions,
+                owner_session_id=(ctx.get("session_id") or None),
+            )
             open_run(dry_run=dry_run)
 
     cfg = load_config()

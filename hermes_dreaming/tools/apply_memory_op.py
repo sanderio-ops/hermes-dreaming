@@ -47,7 +47,7 @@ from ..paths import (
 )
 from ..scoring import ProposedOp, validate_op, thresholds_for_prompt
 from ..sidecar import append_decisions, append_promotion, existing_promotion_hashes
-from ..state import ensure_current_run, read as read_state, write as write_state
+from ..state import authorize_live_mutation, read as read_state, write as write_state
 
 logger = logging.getLogger(__name__)
 
@@ -153,14 +153,22 @@ def _preview_mutation(proposed: ProposedOp, current_raw: str, path: Path) -> Mut
 
 
 @guarded_entrypoint
-def handler(params: dict[str, Any], **_) -> dict[str, Any]:
+def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     ensure_dirs()
     state = read_state()
     cfg = load_config()
-    run_info = state.get("current_run") or ensure_current_run(
-        dry_run=False,
-        instructions="auto-started by dreaming_apply_memory_op",
-    )
+    session_id = (ctx.get("session_id") or "").strip()
+
+    run_info = state.get("current_run")
+    if not isinstance(run_info, dict) or not run_info.get("started_at"):
+        # Never bootstrap a run from a bare tool call: that is the primary
+        # "stale/live current_run permits unintended mutation" vector. Fail
+        # closed and require an explicitly started cycle.
+        return {
+            "applied": False,
+            "dry_run": False,
+            "error": "no active run: start a cycle with /dreaming run or /dreaming review",
+        }
     dry_run = bool(run_info.get("dry_run", False))
     run_id = run_info.get("started_at", "unknown")
 
@@ -227,6 +235,10 @@ def handler(params: dict[str, Any], **_) -> dict[str, Any]:
             "reason": reason,
             "hash": op_hash,
         }
+
+    authorized, auth_err = authorize_live_mutation(session_id)
+    if not authorized:
+        return {"applied": False, "dry_run": False, "error": f"authorization failed: {auth_err}"}
 
     return _apply_live(proposed, op_hash, run_id, cfg)
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed (security)
+- `dreaming_apply_memory_op` no longer bootstraps a live `current_run` from a bare tool call — the primary "stale live `current_run` permits unintended mutation" vector. A tool call with no active run now fails closed.
+- Live memory mutation now requires the calling session to match the run's `owner_session_id`. `/dreaming run` and `/dreaming review` bind the issuing Hermes `session_id` to the run; `dreaming_get_state(ensure_run=...)` does the same for cron-delivered cycles. Any other session — or a legacy/ownerless `current_run` — fails closed.
+- `state.start_run` / `finish_run` / `record_session_pointer` are serialized behind a `state.json` lock to prevent lost updates under concurrent runs.
+- `state.finish_run` raises if the persisted `current_run` is not the run being finalized, so a stale finalize can no longer clear a newer run's state.
+
 ## [0.3.14] - 2026-06-11
 
 ### Changed
