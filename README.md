@@ -1,8 +1,8 @@
-<p align="center">
-  <img src="site/hermes-dreaming.png" alt="Hermes Dreaming" width="220">
-</p>
-
 # Hermes Dreaming
+
+## Fork artifact
+
+This fork omits the non-runtime `site/` directory and its GitHub Pages deployment workflow. The site contained documentation that triggered Hermes' plugin installation scanner; it was removed rather than altered to evade the scan. The upstream project and its documentation remain available at [alejandroiglesias/hermes-dreaming](https://github.com/alejandroiglesias/hermes-dreaming). The original MIT copyright and license are preserved in [LICENSE](LICENSE).
 
 [![Security scan](https://github.com/alejandroiglesias/hermes-dreaming/actions/workflows/security.yml/badge.svg)](https://github.com/alejandroiglesias/hermes-dreaming/actions/workflows/security.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/alejandroiglesias/hermes-dreaming/badge)](https://securityscorecards.dev/viewer/?uri=github.com/alejandroiglesias/hermes-dreaming)
