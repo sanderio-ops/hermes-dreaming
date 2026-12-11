@@ -28,21 +28,18 @@ A successful run may produce **zero durable writes**. The goal is highest future
 
 ## Experimental installation example
 
-This branch is not published by this repository's configured upstream remote. For
-an isolated test only, first publish `fix/hermes-home-minimal` to your own fork,
-then substitute that fork's Git URL and the exact 40-character commit SHA from
-that branch below. This is not a recommendation to deploy. Keep the installation
+For an isolated test only, use the public `sanderio-ops/hermes-dreaming` fork
+and the exact 40-character commit SHA from its `experimental/profile-safety`
+branch below. This is not a recommendation to deploy. Keep the installation
 scanner enabled; do not override or bypass its verdict.
 
 ```bash
 # In an isolated environment with a disposable HERMES_HOME and synthetic data:
-hermes plugins install <YOUR_FORK_GIT_URL> --ref <EXPERIMENTAL_BRANCH_COMMIT_SHA> --no-enable
+hermes plugins install sanderio-ops/hermes-dreaming --ref <EXPERIMENTAL_BRANCH_COMMIT_SHA> --no-enable
 ```
 
-The URL must point to the fork, not `alejandroiglesias/hermes-dreaming`; the SHA
-must identify the reviewed commit on `fix/hermes-home-minimal`. Installing the
-upstream repository would not install this fork. No remote fork is specified or
-claimed to exist here.
+The SHA must identify the reviewed commit on `experimental/profile-safety`.
+Installing the upstream repository would not install this fork.
 
 ## Commands
 
@@ -65,7 +62,8 @@ hermes dreaming install-cron   # register nightly 03:00 cron job
 
 ## State files
 
-All runtime state lives in `~/.hermes/dreaming/`:
+Dreaming state lives in `$HERMES_HOME/dreaming/`, or `~/.hermes/dreaming/` when
+`HERMES_HOME` is unset:
 
 ```
 ~/.hermes/dreaming/
