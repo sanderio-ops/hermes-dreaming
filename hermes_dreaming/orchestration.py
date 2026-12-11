@@ -176,10 +176,12 @@ leave MEMORY.md / USER.md.
 - Implement `merge` as a `replace` (old=first entry, new=merged canonical text)
 
 **For each operation call:**
-  `dreaming_apply_memory_op(op=..., target=..., old_text=..., new_text=..., reason=..., sources=[...], score=..., supersession_confidence=...)`
+  `dreaming_apply_memory_op(op=..., target=..., target_hash=..., old_text=..., new_text=..., reason=..., sources=..., score=..., supersession_confidence=...)`
 
 The tool enforces thresholds and run limits. It will reject operations that \
-do not pass the gates and return an `error` field explaining why.
+do not pass the gates and return an `error` field explaining why. If it reports
+that the target changed since `dreaming_get_state`, re-read state and reassess
+from the updated memory; never replay the stale operation blindly.
 
 After all operations, write the REM Sleep section:
   `dreaming_write_dream_report(section="REM Sleep", markdown="...")`

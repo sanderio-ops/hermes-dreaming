@@ -37,6 +37,7 @@ from ..memory_io import (
     preview_remove,
     preview_replace,
     read as read_memory,
+    content_hash,
 )
 from ..paths import (
     BACKUPS_DIR,
@@ -80,6 +81,10 @@ SCHEMA = {
                 "enum": ["memory", "user"],
                 "description": "Which file to modify: 'memory' (MEMORY.md) or 'user' (USER.md).",
             },
+            "target_hash": {
+                "type": "string",
+                "description": "Exact SHA-256 target_hash returned by dreaming_get_state for this target. On conflict, re-read state and reassess; do not replay this decision blindly.",
+            },
             "old_text": {
                 "type": "string",
                 "description": (
@@ -115,7 +120,7 @@ SCHEMA = {
                 ),
             },
         },
-        "required": ["run_id", "op", "target", "reason", "sources", "score"],
+        "required": ["run_id", "op", "target", "target_hash", "reason", "sources", "score"],
     },
 }
 
@@ -190,6 +195,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
 
     op_str = params.get("op", "")
     target = params.get("target", "")
+    target_hash = params.get("target_hash")
     old_text = params.get("old_text") or None
     new_text = params.get("new_text") or None
     reason = params.get("reason", "")
@@ -203,6 +209,9 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
             "dry_run": dry_run,
             "error": f"unknown target: {target!r}. Use 'memory' or 'user'.",
         }
+
+    if not isinstance(target_hash, str) or len(target_hash) != 64:
+        return {"applied": False, "dry_run": dry_run, "error": "target_hash is required; re-read dreaming_get_state and reassess the operation"}
 
     op_hash = _op_hash(op_str, target, old_text, new_text)
 
@@ -253,7 +262,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
         }
 
     try:
-        return _apply_live(proposed, op_hash, session_id, run_id, cfg)
+        return _apply_live(proposed, op_hash, session_id, run_id, cfg, target_hash)
     except TargetLockTimeout as exc:
         return {"applied": False, "dry_run": False, "error": str(exc)}
 
@@ -264,6 +273,7 @@ def _apply_live(
     session_id: str | None,
     expected_run_id: str,
     cfg: Any,
+    expected_target_hash: str,
 ) -> dict[str, Any]:
     max_changes = getattr(cfg, "max_changes_per_run", 3)
     max_adds = getattr(cfg, "max_adds_per_run", 1)
@@ -286,10 +296,6 @@ def _apply_live(
         run_id = run_info.get("id") or run_info.get("started_at", "unknown")
         if run_id != expected_run_id:
             return {"applied": False, "dry_run": False, "error": "authorization failed: run changed"}
-        changes_applied = run_info.get("changes_applied", 0)
-        adds_applied = run_info.get("adds_applied", 0)
-        new_chars_added = run_info.get("new_chars_added", 0)
-
         # Idempotence must be checked under the mutation lock so concurrent calls
         # cannot apply the same operation before either records a promotion.
         if op_hash in existing_promotion_hashes():
@@ -298,6 +304,17 @@ def _apply_live(
                 "reason": "already applied in a previous run (idempotent)",
                 "hash": op_hash,
             }
+
+        if content_hash(target_path) != expected_target_hash:
+            return {
+                "applied": False,
+                "dry_run": False,
+                "conflict": True,
+                "error": f"{target_path.name} changed since dreaming_get_state; re-read dreaming_get_state and reassess the operation before retrying (do not replay this decision blindly)",
+            }
+        changes_applied = run_info.get("changes_applied", 0)
+        adds_applied = run_info.get("adds_applied", 0)
+        new_chars_added = run_info.get("new_chars_added", 0)
 
         # Run-level limits
         if changes_applied >= max_changes:

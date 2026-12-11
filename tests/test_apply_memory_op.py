@@ -146,6 +146,9 @@ def _handler(params, **kw) -> dict:
     """Invoke the tool as if dispatched from the owning session."""
     kw.setdefault("session_id", _OWNER)
     current = _state.read().get("current_run") or {}
+    target = params.get("target", "memory")
+    target_path = _paths.MEMORY_MD if target == "memory" else _paths.USER_MD
+    params.setdefault("target_hash", hashlib.sha256(target_path.read_bytes() if target_path.exists() else b"").hexdigest())
     return _tool.handler({"run_id": current.get("started_at"), **params}, **kw)
 
 
@@ -228,6 +231,43 @@ def test_legacy_ownerless_live_run_fails_closed(isolated_paths):
     assert result["applied"] is False
     assert "authorization" in result["error"]
     assert p["memory_md"].read_text() == "- Original.\n"
+
+
+def test_live_mutation_rejects_stale_target_hash_without_side_effects(isolated_paths):
+    p = isolated_paths
+    p["memory_md"].write_text("- Snapshot.\n")
+    stale_hash = hashlib.sha256(p["memory_md"].read_bytes()).hexdigest()
+    with _mio.hermes_target_lock(p["memory_md"]):
+        p["memory_md"].write_text("- Concurrent edit.\n")
+    _set_live_run(p["dream_dir"])
+
+    result = _handler(_base_params(target_hash=stale_hash))
+
+    assert result["applied"] is False
+    assert "changed since" in result["error"].lower()
+    assert "re-read" in result["error"].lower()
+    assert p["memory_md"].read_text() == "- Concurrent edit.\n"
+    assert not list(p["backups"].glob("*"))
+    assert not p["promotions"].exists()
+    assert not p["decisions"].exists()
+
+
+def test_noncooperating_writer_between_hash_check_and_rename_can_be_overwritten(isolated_paths, monkeypatch):
+    p = isolated_paths
+    p["memory_md"].write_text("- Existing.\n")
+    _set_live_run(p["dream_dir"])
+    target_hash = hashlib.sha256(p["memory_md"].read_bytes()).hexdigest()
+    original_atomic_write = _mio._write_atomic
+
+    def race_writer(path, content):
+        path.write_text("- Noncooperating concurrent write.\n")
+        original_atomic_write(path, content)
+
+    monkeypatch.setattr(_mio, "_write_atomic", race_writer)
+    result = _handler(_base_params(target_hash=target_hash))
+
+    assert result["applied"] is True
+    assert "Noncooperating concurrent write" not in p["memory_md"].read_text()
 
 
 def test_owner_session_can_mutate_live_run(isolated_paths):

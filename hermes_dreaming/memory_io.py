@@ -11,6 +11,7 @@ Write helpers are used exclusively by tools/apply_memory_op.py, which
 handles the filelock, backup, run-limit tracking, and sidecar logging.
 """
 
+import hashlib
 import os
 import stat
 import tempfile
@@ -70,6 +71,7 @@ class MemoryFile(NamedTuple):
     target: str          # "memory" or "user"
     path: Path
     raw: str             # full file text
+    target_hash: str     # SHA-256 of exact bytes read for this snapshot
     entries: list[str]   # parsed Hermes entries
     char_count: int
     char_limit: int
@@ -113,11 +115,13 @@ def read(target: str) -> MemoryFile:
     else:
         raise ValueError(f"Unknown target: {target!r}. Use 'memory' or 'user'.")
 
-    raw = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
+    data = path.read_bytes() if path.exists() else b""
+    raw = data.decode("utf-8-sig")
     return MemoryFile(
         target=target,
         path=path,
         raw=raw,
+        target_hash=hashlib.sha256(data).hexdigest(),
         entries=_parse_entries(raw),
         char_count=len(raw),
         char_limit=limit,
@@ -127,6 +131,11 @@ def read(target: str) -> MemoryFile:
 def read_both() -> dict[str, MemoryFile]:
     """Return {'memory': MemoryFile, 'user': MemoryFile}."""
     return {"memory": read("memory"), "user": read("user")}
+
+
+def content_hash(path: Path) -> str:
+    """SHA-256 of exact target bytes (missing files hash as empty bytes)."""
+    return hashlib.sha256(path.read_bytes() if path.exists() else b"").hexdigest()
 
 
 @dataclass
