@@ -33,6 +33,7 @@ def _exercise(scenario, target):
     import asyncio
     import json
     import threading
+    import hashlib
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import contextmanager
 
@@ -52,6 +53,8 @@ def _exercise(scenario, target):
         "owner_session_id": "synthetic-owner", "backup_created": False,
     }}), encoding="utf-8")
     params = {"run_id": run_id, "op": "add", "target": target,
+              "target_hash": hashlib.sha256(mem.read_bytes()).hexdigest(),
+              "target_exists": True,
               "new_text": "- Dreaming entry.", "reason": "Synthetic test.",
               "sources": ["synthetic-session"], "score": 0.99}
     # Pre-create the real lock inode, as an earlier Hermes write would.
@@ -145,10 +148,17 @@ def _exercise(scenario, target):
         assert result1.get("applied") or result1.get("success"), result1
         if f2:
             result2 = f2.result(timeout=10)
-            assert result2.get("applied") or result2.get("success"), result2
-            assert mem.with_suffix(".md.lock").stat().st_ino == inode
+            if scenario == "dreaming_waits":
+                assert result2.get("conflict") is True, result2
+                assert "Hermes entry." in mem.read_text(encoding="utf-8")
+                assert "Dreaming entry." not in mem.read_text(encoding="utf-8")
+            else:
+                assert result2.get("applied") or result2.get("success"), result2
+                assert mem.with_suffix(".md.lock").stat().st_ino == inode
     final = mem.read_text(encoding="utf-8")
-    assert "- Original." in final and "- Dreaming entry." in final
+    assert "- Original." in final
+    if scenario != "dreaming_waits":
+        assert "- Dreaming entry." in final
     if scenario == "dashboard_reset":
         assert mem.exists()  # negative regression: reset was silently undone
     else:

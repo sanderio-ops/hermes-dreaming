@@ -72,6 +72,7 @@ class MemoryFile(NamedTuple):
     path: Path
     raw: str             # full file text
     target_hash: str     # SHA-256 of exact bytes read for this snapshot
+    target_exists: bool  # distinguishes absent from an existing empty file
     entries: list[str]   # parsed Hermes entries
     char_count: int
     char_limit: int
@@ -115,13 +116,15 @@ def read(target: str) -> MemoryFile:
     else:
         raise ValueError(f"Unknown target: {target!r}. Use 'memory' or 'user'.")
 
-    data = path.read_bytes() if path.exists() else b""
+    exists = path.exists()
+    data = path.read_bytes() if exists else b""
     raw = data.decode("utf-8-sig")
     return MemoryFile(
         target=target,
         path=path,
         raw=raw,
         target_hash=hashlib.sha256(data).hexdigest(),
+        target_exists=exists,
         entries=_parse_entries(raw),
         char_count=len(raw),
         char_limit=limit,

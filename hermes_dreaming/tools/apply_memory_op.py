@@ -83,8 +83,13 @@ SCHEMA = {
             },
             "target_hash": {
                 "type": "string",
-                "description": "Exact SHA-256 target_hash returned by dreaming_get_state for this target. On conflict, re-read state and reassess; do not replay this decision blindly.",
+                "description": "Exact lowercase SHA-256 from dreaming_get_state for this target.",
             },
+            "target_exists": {
+                "type": "boolean",
+                "description": "Whether the target file existed in the dreaming_get_state snapshot.",
+            },
+
             "old_text": {
                 "type": "string",
                 "description": (
@@ -120,7 +125,7 @@ SCHEMA = {
                 ),
             },
         },
-        "required": ["run_id", "op", "target", "target_hash", "reason", "sources", "score"],
+        "required": ["run_id", "op", "target", "target_hash", "target_exists", "reason", "sources", "score"],
     },
 }
 
@@ -196,6 +201,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     op_str = params.get("op", "")
     target = params.get("target", "")
     target_hash = params.get("target_hash")
+    target_exists = params.get("target_exists")
     old_text = params.get("old_text") or None
     new_text = params.get("new_text") or None
     reason = params.get("reason", "")
@@ -210,8 +216,10 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
             "error": f"unknown target: {target!r}. Use 'memory' or 'user'.",
         }
 
-    if not isinstance(target_hash, str) or len(target_hash) != 64:
-        return {"applied": False, "dry_run": dry_run, "error": "target_hash is required; re-read dreaming_get_state and reassess the operation"}
+    if (not isinstance(target_hash, str) or len(target_hash) != 64
+            or any(c not in "0123456789abcdef" for c in target_hash)
+            or not isinstance(target_exists, bool)):
+        return {"applied": False, "dry_run": dry_run, "error": "target_hash must be 64 lowercase hex characters and target_exists must be boolean from dreaming_get_state"}
 
     op_hash = _op_hash(op_str, target, old_text, new_text)
 
@@ -235,6 +243,11 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
         }
 
     if dry_run:
+        target_path = MEMORY_MD if target == "memory" else USER_MD
+        if (target_path.exists() != target_exists
+                or content_hash(target_path) != target_hash):
+            return {"applied": False, "dry_run": True, "conflict": True,
+                    "error": f"{target_path.name} changed since dreaming_get_state; re-read state and reassess"}
         append_decisions([{
             "hash": op_hash,
             "op": op_str,
@@ -262,7 +275,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
         }
 
     try:
-        return _apply_live(proposed, op_hash, session_id, run_id, cfg, target_hash)
+        return _apply_live(proposed, op_hash, session_id, run_id, cfg, target_hash, target_exists)
     except TargetLockTimeout as exc:
         return {"applied": False, "dry_run": False, "error": str(exc)}
 
@@ -274,6 +287,7 @@ def _apply_live(
     expected_run_id: str,
     cfg: Any,
     expected_target_hash: str,
+    expected_target_exists: bool,
 ) -> dict[str, Any]:
     max_changes = getattr(cfg, "max_changes_per_run", 3)
     max_adds = getattr(cfg, "max_adds_per_run", 1)
@@ -305,7 +319,8 @@ def _apply_live(
                 "hash": op_hash,
             }
 
-        if content_hash(target_path) != expected_target_hash:
+        if (target_path.exists() != expected_target_exists
+                or content_hash(target_path) != expected_target_hash):
             return {
                 "applied": False,
                 "dry_run": False,

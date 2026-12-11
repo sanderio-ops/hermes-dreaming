@@ -149,6 +149,7 @@ def _handler(params, **kw) -> dict:
     target = params.get("target", "memory")
     target_path = _paths.MEMORY_MD if target == "memory" else _paths.USER_MD
     params.setdefault("target_hash", hashlib.sha256(target_path.read_bytes() if target_path.exists() else b"").hexdigest())
+    params.setdefault("target_exists", target_path.exists())
     return _tool.handler({"run_id": current.get("started_at"), **params}, **kw)
 
 
@@ -233,6 +234,16 @@ def test_legacy_ownerless_live_run_fails_closed(isolated_paths):
     assert p["memory_md"].read_text() == "- Original.\n"
 
 
+def test_target_hash_requires_lowercase_hex(isolated_paths):
+    p = isolated_paths
+    p["memory_md"].write_text("- Original.\n")
+    _set_live_run(p["dream_dir"])
+    result = _handler(_base_params(target_hash="A" * 64))
+    assert result["applied"] is False
+    assert "lowercase hex" in result["error"]
+    assert p["memory_md"].read_text() == "- Original.\n"
+
+
 def test_live_mutation_rejects_stale_target_hash_without_side_effects(isolated_paths):
     p = isolated_paths
     p["memory_md"].write_text("- Snapshot.\n")
@@ -240,6 +251,16 @@ def test_live_mutation_rejects_stale_target_hash_without_side_effects(isolated_p
     with _mio.hermes_target_lock(p["memory_md"]):
         p["memory_md"].write_text("- Concurrent edit.\n")
     _set_live_run(p["dream_dir"])
+    state_path = p["dream_dir"] / "state.json"
+    state = json.loads(state_path.read_text())
+    state["current_run"].update({"changes_applied": 2, "adds_applied": 1,
+                                 "new_chars_added": 37, "backup_created": True})
+    state_path.write_text(json.dumps(state))
+    backup = p["backups"] / "existing" / "MEMORY.md"
+    backup.parent.mkdir(parents=True)
+    backup.write_bytes(b"existing backup")
+    before_state = state_path.read_bytes()
+    before_backup = backup.read_bytes()
 
     result = _handler(_base_params(target_hash=stale_hash))
 
@@ -247,7 +268,9 @@ def test_live_mutation_rejects_stale_target_hash_without_side_effects(isolated_p
     assert "changed since" in result["error"].lower()
     assert "re-read" in result["error"].lower()
     assert p["memory_md"].read_text() == "- Concurrent edit.\n"
-    assert not list(p["backups"].glob("*"))
+    assert state_path.read_bytes() == before_state
+    assert backup.read_bytes() == before_backup
+    assert not list(p["backups"].glob("*/MEMORY.md")) == []  # pre-existing backup remains
     assert not p["promotions"].exists()
     assert not p["decisions"].exists()
 

@@ -33,7 +33,7 @@ state.write({'recent_session_ids': ['profile-session']})
 assert state.read()['recent_session_ids'] == ['profile-session']
 run_id = state.start_run(dry_run=False, instructions='', owner_session_id='owner')
 import hashlib
-result = handler({'run_id': run_id, 'op': 'add', 'target': 'memory', 'target_hash': hashlib.sha256((root / 'memories' / 'MEMORY.md').read_bytes()).hexdigest(), 'new_text': '- added', 'reason': 'useful', 'sources': ['s'], 'score': 0.99}, session_id='owner')
+result = handler({'run_id': run_id, 'op': 'add', 'target': 'memory', 'target_hash': hashlib.sha256((root / 'memories' / 'MEMORY.md').read_bytes()).hexdigest(), 'target_exists': True, 'new_text': '- added', 'reason': 'useful', 'sources': ['s'], 'score': 0.99}, session_id='owner')
 assert result['applied'], result
 assert '- added' in (root / 'memories' / 'MEMORY.md').read_text()
 backup = next((root / 'dreaming' / 'backups').iterdir())

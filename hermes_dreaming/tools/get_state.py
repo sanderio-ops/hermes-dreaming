@@ -70,6 +70,7 @@ def handler(_params: dict[str, Any], **ctx) -> dict[str, Any]:
         "memory_md": {
             "raw": files["memory"].raw,
             "target_hash": files["memory"].target_hash,
+            "target_exists": files["memory"].target_exists,
             "entries": files["memory"].entries,
             "char_count": files["memory"].char_count,
             "char_limit": files["memory"].char_limit,
@@ -79,6 +80,7 @@ def handler(_params: dict[str, Any], **ctx) -> dict[str, Any]:
         "user_md": {
             "raw": files["user"].raw,
             "target_hash": files["user"].target_hash,
+            "target_exists": files["user"].target_exists,
             "entries": files["user"].entries,
             "char_count": files["user"].char_count,
             "char_limit": files["user"].char_limit,
