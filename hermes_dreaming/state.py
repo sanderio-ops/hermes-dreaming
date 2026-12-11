@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 import uuid
 from contextlib import contextmanager
 from functools import wraps
 from datetime import datetime, timezone
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 from threading import local
 from filelock import FileLock
 
@@ -76,9 +78,28 @@ def _sections_sidecar_path(run_ts: str):
     return RUNS_DIR / f"{run_ts.replace(':', '-')}.sections.json"
 
 
+def _atomic_json(path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = json.dumps(data, indent=2)
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(name, path)
+        dirfd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
 def _write_run_record(run_ts: str, record: dict[str, Any]) -> None:
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    _run_record_path(run_ts).write_text(json.dumps(record, indent=2))
+    _atomic_json(_run_record_path(run_ts), record)
 
 
 def _read_sections_for_run(run_ts: str) -> dict[str, str]:
@@ -115,13 +136,15 @@ def append_section(run_ts: str, section: str, markdown: str) -> None:
 
 
 def read() -> dict[str, Any]:
-    if not STATE_JSON.exists():
-        return {}
     try:
-        return json.loads(STATE_JSON.read_text())
-    except json.JSONDecodeError as exc:
-        logger.warning("dreaming: ignoring malformed state file %s: %s", STATE_JSON, exc)
+        data = json.loads(STATE_JSON.read_text())
+        if not isinstance(data, dict):
+            raise ValueError(f"invalid Dreaming state object in {STATE_JSON}")
+        return data
+    except FileNotFoundError:
         return {}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed Dreaming state file {STATE_JSON}: {exc}") from exc
     except OSError:
         logger.exception("dreaming: failed to read state file %s", STATE_JSON)
         raise
@@ -147,6 +170,8 @@ def resolve_run_owner(session_id: str | None) -> tuple[dict[str, Any] | None, st
     current = state.get("current_run")
     if not isinstance(current, dict) or not current.get("started_at"):
         return None, "no active Dreaming run"
+    if current.get("status") == "pending":
+        return None, "Dreaming run start is pending recovery"
     owner = current.get("owner_session_id")
     if not owner:
         return None, "run has no owning session"
@@ -156,8 +181,7 @@ def resolve_run_owner(session_id: str | None) -> tuple[dict[str, Any] | None, st
 
 
 def write(data: dict[str, Any]) -> None:
-    STATE_JSON.parent.mkdir(parents=True, exist_ok=True)
-    STATE_JSON.write_text(json.dumps(data, indent=2))
+    _atomic_json(STATE_JSON, data)
 
 
 @_serialized
@@ -176,6 +200,7 @@ def start_run(
     dry_run: bool = False,
     instructions: str = "",
     owner_session_id: str | None = None,
+    open_diary: Callable[[], None] | None = None,
 ) -> str:
     """Record run start and return an opaque run ID.
 
@@ -196,7 +221,7 @@ def start_run(
     state = read()
     if state.get("current_run") is not None:
         raise RuntimeError("an active Dreaming run already exists")
-    state["current_run"] = {**current, "started_at": ts}
+    state["current_run"] = {**current, "status": "pending", "started_at": ts}
     write(state)
 
     initial = {
@@ -208,6 +233,10 @@ def start_run(
         "sections": {},
     }
     _write_run_record(run_id, initial)
+    if open_diary is not None:
+        open_diary()
+    state["current_run"]["status"] = "running"
+    write(state)
     return run_id
 
 
@@ -220,6 +249,8 @@ def finish_run(
     """Persist run record and update state after a completed run."""
     state = read()
     current = state.get("current_run") or {}
+    if current.get("status") == "pending":
+        raise ValueError("pending Dreaming run requires manual recovery")
     if (current.get("id") or current.get("started_at")) != run_ts:
         raise ValueError("run mismatch: refusing to finalize a different or absent run")
     success = bool(summary.get("success")) and error is None

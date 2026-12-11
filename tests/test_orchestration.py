@@ -221,7 +221,7 @@ def test_header_write_failure_preserves_existing_diary(isolated_build, monkeypat
     with pytest.raises(OSError, match="disk full"):
         build(owner_session_id="owner")
     assert diary.read_text() == "existing diary\n"
-    assert _state.read().get("current_run") is None
+    assert _state.read()["current_run"]["status"] == "pending"
 
 
 def test_header_failure_does_not_leave_active_run(isolated_build, monkeypatch):
@@ -230,7 +230,7 @@ def test_header_failure_does_not_leave_active_run(isolated_build, monkeypatch):
     monkeypatch.setattr(_orch, "open_run", fail)
     with pytest.raises(OSError, match="header unavailable"):
         build(owner_session_id="owner")
-    assert _state.read().get("current_run") is None
+    assert _state.read()["current_run"]["status"] == "pending"
 
 
 def test_build_includes_explicit_instructions_section(isolated_build):

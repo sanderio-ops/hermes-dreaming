@@ -265,16 +265,15 @@ def build(
     sessions = list_recent(limit=cfg.recent_sessions_limit)
     prior_candidates = read_candidates()
 
-    # Do not publish an active run until its diary header exists. The lock
-    # prevents another start or finalization from interleaving with either.
+    # Reserve a pending run before writing any run artifacts.
     with locked_state():
         if read_state().get("current_run") is not None:
             raise RuntimeError("an active Dreaming run already exists")
-        open_run(dry_run=dry_run)
         run_ts = start_run(
             dry_run=dry_run,
             instructions=effective_instructions,
             owner_session_id=owner_session_id,
+            open_diary=lambda: open_run(dry_run=dry_run),
         )
 
     # Build capacity warning if needed
