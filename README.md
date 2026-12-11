@@ -26,6 +26,17 @@ A successful run may produce **zero durable writes**. The goal is highest future
 
 **Profile limitation:** Dreaming captures its home at import time. Set `HERMES_HOME` before starting Hermes to use a profile. Context-local switches to another home in the same process are not supported: commands, tools and the session hook fail closed instead of accessing either profile. Use a separate process for each home. This guard covers plugin entry points, not direct calls to internal storage helpers.
 
+**Memory format:** Both files use Hermes' exact `\n§\n` entry delimiter. A
+multiline block without that delimiter is one entry, even when it looks like
+multiple legacy Dreaming bullets. Dreaming cannot infer the original intent and
+never automatically splits or migrates it. Replace/remove require one complete,
+unique entry including any bullet prefix; partial or duplicate matches are
+refused. Adds preserve existing text and create a separated entry. Embedded
+delimiter sequences and carriage returns in mutation input are refused; files
+containing carriage returns require manual review. Literal `§` elsewhere is
+ordinary text. These format safeguards do not solve the concurrency and crash
+consistency blockers below.
+
 **Ownership and concurrency limitations:** Agent tools require an explicitly started
 run owned by the caller's session; absent or ownerless runs are rejected. Integration
 paths that do not supply a session ID cannot complete a cycle. Run replacement and

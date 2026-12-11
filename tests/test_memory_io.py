@@ -21,7 +21,7 @@ from hermes_dreaming.memory_io import (
 @pytest.fixture()
 def tmp_md(tmp_path):
     p = tmp_path / "MEMORY.md"
-    p.write_text("- Entry one.\n- Entry two.\n- Entry three.\n", encoding="utf-8")
+    p.write_text("- Entry one.\n§\n- Entry two.\n§\n- Entry three.\n", encoding="utf-8")
     return p
 
 
@@ -32,13 +32,13 @@ def tmp_md(tmp_path):
 def test_parse_entries_basic():
     text = "- Entry one.\n- Entry two.\n"
     entries = _parse_entries(text)
-    assert entries == ["- Entry one.", "- Entry two."]
+    assert entries == ["- Entry one.\n- Entry two."]
 
 
 def test_parse_entries_ignores_non_bullet_lines():
     text = "# Header\n- Bullet.\nNormal text.\n"
     entries = _parse_entries(text)
-    assert entries == ["- Bullet."]
+    assert entries == ["# Header\n- Bullet.\nNormal text."]
 
 
 def test_parse_entries_supports_section_delimited_user_format():
@@ -56,7 +56,7 @@ def test_apply_add_appends_new_line(tmp_md):
     assert result.ok
     assert "- New entry." in result.new_text
     assert result.char_delta > 0
-    assert tmp_md.read_text(encoding="utf-8").endswith("- New entry.\n")
+    assert tmp_md.read_text(encoding="utf-8").endswith("\n§\n- New entry.")
 
 
 def test_apply_add_creates_file_if_missing(tmp_path):
@@ -73,7 +73,7 @@ def test_apply_add_separator_when_no_trailing_newline(tmp_path):
     result = apply_add(p, "- Added.")
     assert result.ok
     content = p.read_text(encoding="utf-8")
-    assert content == "- Existing.\n- Added.\n"
+    assert content == "- Existing.\n§\n- Added."
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +81,7 @@ def test_apply_add_separator_when_no_trailing_newline(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_apply_replace_replaces_matching_line(tmp_md):
-    result = apply_replace(tmp_md, "Entry one.", "- Entry one UPDATED.")
+    result = apply_replace(tmp_md, "- Entry one.", "- Entry one UPDATED.")
     assert result.ok
     content = tmp_md.read_text(encoding="utf-8")
     assert "- Entry one UPDATED." in content
@@ -96,7 +96,8 @@ def test_apply_replace_returns_error_when_not_found(tmp_md):
 
 def test_apply_replace_char_delta_is_correct(tmp_md):
     old_text = tmp_md.read_text(encoding="utf-8")
-    result = apply_replace(tmp_md, "Entry two.", "- Entry two REPLACED.")
+    result = apply_replace(tmp_md, "- Entry two.", "- Entry two REPLACED.")
+    assert result.ok
     new_text = tmp_md.read_text(encoding="utf-8")
     assert result.char_delta == len(new_text) - len(old_text)
 
@@ -106,7 +107,7 @@ def test_apply_replace_char_delta_is_correct(tmp_md):
 # ---------------------------------------------------------------------------
 
 def test_apply_remove_removes_matching_line(tmp_md):
-    result = apply_remove(tmp_md, "Entry two.")
+    result = apply_remove(tmp_md, "- Entry two.")
     assert result.ok
     content = tmp_md.read_text(encoding="utf-8")
     assert "Entry two" not in content
@@ -121,7 +122,7 @@ def test_apply_remove_returns_error_when_not_found(tmp_md):
 
 
 def test_apply_remove_char_delta_is_negative(tmp_md):
-    result = apply_remove(tmp_md, "Entry one.")
+    result = apply_remove(tmp_md, "- Entry one.")
     assert result.ok
     assert result.char_delta < 0
 
@@ -151,7 +152,7 @@ def test_apply_replace_rejects_partial_anchor(tmp_md):
 
 def test_apply_remove_rejects_ambiguous_exact_anchor(tmp_path):
     p = tmp_path / "MEM.md"
-    p.write_text("- Duplicate.\n- Duplicate.\n", encoding="utf-8")
-    result = apply_remove(p, "Duplicate.")
+    p.write_text("- Duplicate.\n§\n- Duplicate.\n", encoding="utf-8")
+    result = apply_remove(p, "- Duplicate.")
     assert not result.ok
     assert "ambiguous" in result.error

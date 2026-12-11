@@ -81,7 +81,7 @@ SCHEMA = {
             "old_text": {
                 "type": "string",
                 "description": (
-                    "Exact existing bullet entry to replace or remove, with or without the '- ' prefix. "
+                    "Exact complete existing Hermes entry to replace or remove, including any '- ' prefix. "
                     "Required for 'replace' and 'remove'."
                 ),
             },

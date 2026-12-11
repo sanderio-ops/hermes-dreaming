@@ -319,12 +319,12 @@ class TestLiveAdd:
 class TestLiveReplace:
     def test_replace_updates_entry(self, isolated_paths):
         p = isolated_paths
-        p["memory_md"].write_text("- User likes eating meat.\n- Other entry.\n", encoding="utf-8")
+        p["memory_md"].write_text("- User likes eating meat.\n§\n- Other entry.\n", encoding="utf-8")
         _set_live_run(p["dream_dir"])
 
         params = _base_params(
             op="replace",
-            old_text="User likes eating meat.",
+            old_text="- User likes eating meat.",
             new_text="- User is vegetarian and avoids meat.",
             score=0.92,
             supersession_confidence=0.90,
@@ -372,12 +372,12 @@ class TestLiveReplace:
 
     def test_replace_fails_for_ambiguous_old_text(self, isolated_paths):
         p = isolated_paths
-        p["memory_md"].write_text("- Duplicate.\n- Duplicate.\n", encoding="utf-8")
+        p["memory_md"].write_text("- Duplicate.\n§\n- Duplicate.\n", encoding="utf-8")
         _set_live_run(p["dream_dir"])
 
         params = _base_params(
             op="replace",
-            old_text="Duplicate.",
+            old_text="- Duplicate.",
             new_text="- Replacement.",
             score=0.90,
             supersession_confidence=0.80,
@@ -391,12 +391,12 @@ class TestLiveReplace:
 class TestLiveRemove:
     def test_remove_deletes_entry(self, isolated_paths):
         p = isolated_paths
-        p["memory_md"].write_text("- Old stale entry.\n- Keep this.\n", encoding="utf-8")
+        p["memory_md"].write_text("- Old stale entry.\n§\n- Keep this.\n", encoding="utf-8")
         _set_live_run(p["dream_dir"])
 
         params = _base_params(
             op="remove",
-            old_text="Old stale entry.",
+            old_text="- Old stale entry.",
             new_text=None,
             score=0.0,
             supersession_confidence=0.90,
@@ -415,7 +415,7 @@ class TestLiveRemove:
 
         params = _base_params(
             op="remove",
-            old_text="Old stale entry.",
+            old_text="- Old stale entry.",
             new_text=None,
             score=0.0,
             supersession_confidence=0.50,
@@ -534,7 +534,7 @@ class TestBriefTest1:
         params = {
             "op": "replace",
             "target": "memory",
-            "old_text": "User likes eating meat.",
+            "old_text": "- User likes eating meat.",
             "new_text": "- User is vegetarian and avoids meat.",
             "reason": "User stated they became vegetarian.",
             "sources": ["sess-veg-001"],
@@ -566,7 +566,7 @@ class TestBriefTest1:
         _handler({
             "op": "replace",
             "target": "memory",
-            "old_text": "User likes eating meat.",
+            "old_text": "- User likes eating meat.",
             "new_text": "- User is vegetarian.",
             "reason": "Became vegetarian.",
             "sources": ["sess-a"],
@@ -578,7 +578,7 @@ class TestBriefTest1:
         _handler({
             "op": "replace",
             "target": "memory",
-            "old_text": "User prefers concise answers.",
+            "old_text": "- User prefers concise answers.",
             "new_text": "- User strongly prefers terse, direct replies.",
             "reason": "Repeated pattern.",
             "sources": ["sess-b"],
@@ -606,7 +606,7 @@ class TestBriefTest4:
         params = {
             "op": "replace",
             "target": "memory",
-            "old_text": "User prefers simple tools over complex frameworks.",
+            "old_text": "- User prefers simple tools over complex frameworks.",
             "new_text": "- User consistently prefers simple, lightweight tools over complex frameworks.",
             "reason": "Three near-duplicate entries merged into one canonical form.",
             "sources": ["sess-x", "sess-y"],
@@ -634,7 +634,7 @@ class TestBriefTest4:
         _handler({
             "op": "replace",
             "target": "memory",
-            "old_text": "User prefers simple tools over complex frameworks.",
+            "old_text": "- User prefers simple tools over complex frameworks.",
             "new_text": "- User consistently prefers simple, lightweight tools over complex frameworks.",
             "reason": "Merge duplicates.",
             "sources": ["sess-x"],
@@ -646,7 +646,7 @@ class TestBriefTest4:
         _handler({
             "op": "remove",
             "target": "memory",
-            "old_text": "User likes simple tools for CLI tasks.",
+            "old_text": "- User likes simple tools for CLI tasks.",
             "reason": "Redundant after merge.",
             "sources": ["sess-x"],
             "score": 0.0,
@@ -657,7 +657,7 @@ class TestBriefTest4:
         _handler({
             "op": "remove",
             "target": "memory",
-            "old_text": "User tends to use simple tools rather than heavyweight solutions.",
+            "old_text": "- User tends to use simple tools rather than heavyweight solutions.",
             "reason": "Redundant after merge.",
             "sources": ["sess-x"],
             "score": 0.0,

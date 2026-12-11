@@ -20,7 +20,7 @@ class MemoryFile(NamedTuple):
     target: str          # "memory" or "user"
     path: Path
     raw: str             # full file text
-    entries: list[str]   # parsed bullet entries
+    entries: list[str]   # parsed Hermes entries
     char_count: int
     char_limit: int
 
@@ -48,29 +48,10 @@ def _parse_entries(text: str) -> list[str]:
     """
     Extract durable-memory entries from a memory file.
 
-    Supports both:
-    - canonical bullet lines (`- ...`)
-    - Hermes USER.md paragraph format separated by `§`
+    Hermes uses the exact delimiter newline-section-newline in both files.
+    Undelimited text, including multiple bullet lines, is one entry.
     """
-    entries: list[str] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("-") or stripped == "-":
-            continue
-        entries.append(stripped)
-    if entries:
-        return entries
-
-    # Hermes core can store USER.md as paragraph entries delimited by "§".
-    if "§" in text:
-        chunks = []
-        for chunk in text.split("§"):
-            compact = " ".join(part.strip() for part in chunk.splitlines() if part.strip())
-            if compact:
-                chunks.append(compact)
-        return chunks
-
-    return []
+    return [chunk.strip() for chunk in text.split("\n§\n") if chunk.strip()]
 
 
 def read(target: str) -> MemoryFile:
@@ -82,7 +63,7 @@ def read(target: str) -> MemoryFile:
     else:
         raise ValueError(f"Unknown target: {target!r}. Use 'memory' or 'user'.")
 
-    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
     return MemoryFile(
         target=target,
         path=path,
@@ -122,22 +103,15 @@ def _write_atomic(path: Path, content: str) -> None:
         raise
 
 
-def _line_body(line: str) -> str:
-    stripped = line.strip()
-    if stripped.startswith("- "):
-        return stripped[2:].strip()
-    return stripped
-
-
 def _resolve_line(lines: list[str], old_text: str, path: Path) -> tuple[int | None, str]:
-    """Resolve an exact line match and report partial/ambiguous anchors clearly."""
+    """Resolve a complete Hermes entry, rejecting partial or duplicate matches."""
     anchor = old_text.strip()
     if not anchor:
         return None, f"old_text is required for {path.name}"
 
     exact_matches = [
         i for i, line in enumerate(lines)
-        if line.strip() == anchor or _line_body(line) == anchor
+        if line.strip() == anchor
     ]
     if len(exact_matches) == 1:
         return exact_matches[0], ""
@@ -148,7 +122,7 @@ def _resolve_line(lines: list[str], old_text: str, path: Path) -> tuple[int | No
     if partial_matches:
         return None, (
             f"old_text must exactly match one entry in {path.name}; "
-            f"partial anchor matched {len(partial_matches)} line(s): {old_text!r}"
+            f"partial anchor matched {len(partial_matches)} entry/entries: {old_text!r}"
         )
     return None, f"old_text not found in {path.name}: {old_text!r}"
 
@@ -161,47 +135,66 @@ def _find_line(lines: list[str], old_text: str) -> int:
 
 def preview_add(raw: str, new_text: str) -> MutationResult:
     """Return the add result without writing it."""
+    if "\r" in raw or "\r" in new_text:
+        return MutationResult(ok=False, error="carriage returns require manual review")
     if not new_text.strip():
         return MutationResult(ok=False, error="new_text is required for add")
-    separator = "\n" if raw and not raw.endswith("\n") else ""
-    updated = raw + separator + new_text + "\n"
+    if "\n§\n" in new_text:
+        return MutationResult(ok=False, error="new_text must be a single entry")
+    updated = raw + ("\n§\n" if raw else "") + new_text.strip()
+    if _parse_entries(updated) != _parse_entries(raw) + [new_text.strip()]:
+        return MutationResult(ok=False, error="delimiter boundary would change existing entries")
     return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
 
 
 def preview_replace(raw: str, path: Path, old_text: str, new_text: str) -> MutationResult:
     """Return the replace result without writing it."""
-    lines = raw.splitlines(keepends=True)
-    idx, error = _resolve_line([l.rstrip("\r\n") for l in lines], old_text, path)
+    if "\r" in raw or "\r" in new_text:
+        return MutationResult(ok=False, error="carriage returns require manual review")
+    if not new_text.strip() or "\n§\n" in new_text:
+        return MutationResult(ok=False, error="new_text must be a nonempty single entry")
+    chunks = raw.split("\n§\n")
+    idx, error = _resolve_line(chunks, old_text, path)
     if idx is None:
         return MutationResult(ok=False, error=error)
-    lines[idx] = f"{new_text}\n"
-    updated = "".join(lines)
+    chunk = chunks[idx]
+    start = len(chunk) - len(chunk.lstrip())
+    end = len(chunk.rstrip())
+    chunks[idx] = chunk[:start] + new_text.strip() + chunk[end:]
+    updated = "\n§\n".join(chunks)
+    expected = _parse_entries(raw)
+    entry_idx = sum(bool(c.strip()) for c in raw.split("\n§\n")[:idx])
+    expected[entry_idx] = new_text.strip()
+    if _parse_entries(updated) != expected:
+        return MutationResult(ok=False, error="delimiter boundary would change entries")
     return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
 
 
 def preview_remove(raw: str, path: Path, old_text: str) -> MutationResult:
     """Return the remove result without writing it."""
-    lines = raw.splitlines(keepends=True)
-    idx, error = _resolve_line([l.rstrip("\r\n") for l in lines], old_text, path)
+    if "\r" in raw:
+        return MutationResult(ok=False, error="carriage returns require manual review")
+    chunks = raw.split("\n§\n")
+    idx, error = _resolve_line(chunks, old_text, path)
     if idx is None:
         return MutationResult(ok=False, error=error)
-    removed_len = len(lines[idx])
-    del lines[idx]
-    updated = "".join(lines)
-    return MutationResult(ok=True, new_text=updated, char_delta=-removed_len)
+    del chunks[idx]
+    updated = "\n§\n".join(chunks)
+    return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
 
 
 def apply_add(path: Path, new_text: str) -> MutationResult:
-    """Append *new_text* as a new bullet line."""
-    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    """Append *new_text* as a new Hermes entry."""
+    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
     result = preview_add(raw, new_text)
-    _write_atomic(path, result.new_text)
+    if result.ok:
+        _write_atomic(path, result.new_text)
     return result
 
 
 def apply_replace(path: Path, old_text: str, new_text: str) -> MutationResult:
     """Replace the single entry exactly matching *old_text* with *new_text*."""
-    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
     result = preview_replace(raw, path, old_text, new_text)
     if result.ok:
         _write_atomic(path, result.new_text)
@@ -210,7 +203,7 @@ def apply_replace(path: Path, old_text: str, new_text: str) -> MutationResult:
 
 def apply_remove(path: Path, old_text: str) -> MutationResult:
     """Remove the single entry exactly matching *old_text*."""
-    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
     result = preview_remove(raw, path, old_text)
     if result.ok:
         _write_atomic(path, result.new_text)
