@@ -75,7 +75,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     if auth_error:
         return {"error": auth_error}
 
-    run_ts = current.get("started_at", "unknown")
+    run_ts = current.get("id") or current.get("started_at", "unknown")
 
     success = bool(params.get("success", False))
 

@@ -134,7 +134,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     current, error = resolve_run_invocation(ctx.get("session_id"), params.get("run_id"))
     if error:
         return {"error": error}
-    run_id = current.get("started_at", "unknown")
+    run_id = current.get("id") or current.get("started_at", "unknown")
 
     extra = {}
     if themes:

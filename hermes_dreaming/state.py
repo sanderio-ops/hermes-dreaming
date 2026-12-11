@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from contextlib import contextmanager
 from functools import wraps
 from datetime import datetime, timezone
@@ -176,15 +177,16 @@ def start_run(
     instructions: str = "",
     owner_session_id: str | None = None,
 ) -> str:
-    """Record run start, return ISO timestamp used as run ID.
+    """Record run start and return an opaque run ID.
 
     ``owner_session_id`` binds the run to the Hermes session that started it,
     so a tool dispatched from any other session cannot ride the run's live
     (mutating) permissions.
     """
     ts = _now_iso()
+    run_id = str(uuid.uuid4())
     current = {
-        "id": ts,
+        "id": run_id,
         "status": "running",
         "dry_run": dry_run,
         "instructions": instructions,
@@ -205,8 +207,8 @@ def start_run(
         "summary": {},
         "sections": {},
     }
-    _write_run_record(ts, initial)
-    return ts
+    _write_run_record(run_id, initial)
+    return run_id
 
 
 @_serialized
@@ -218,7 +220,7 @@ def finish_run(
     """Persist run record and update state after a completed run."""
     state = read()
     current = state.get("current_run") or {}
-    if current.get("started_at") != run_ts:
+    if (current.get("id") or current.get("started_at")) != run_ts:
         raise ValueError("run mismatch: refusing to finalize a different or absent run")
     success = bool(summary.get("success")) and error is None
 
@@ -244,9 +246,9 @@ def finish_run(
     _write_run_record(run_ts, record)
 
     state.pop("current_run", None)
-    state["last_run"] = run_ts
+    state["last_run"] = current.get("started_at", run_ts)
     if success:
-        state["last_successful_run"] = run_ts
+        state["last_successful_run"] = current.get("started_at", run_ts)
     state["last_summary"] = {
         **summary_payload,
         "success": success,
@@ -262,7 +264,7 @@ def resolve_run_invocation(session_id: str | None, run_id: Any) -> tuple[dict[st
     current, error = resolve_run_owner(session_id)
     if error or current is None:
         return None, error or "no active Dreaming run"
-    if not isinstance(run_id, str) or not run_id or run_id != current.get("started_at"):
+    if not isinstance(run_id, str) or not run_id or run_id != (current.get("id") or current.get("started_at")):
         return None, "run identifier missing or does not match active run"
     return current, None
 

@@ -14,7 +14,7 @@ from .paths import ensure_dirs
 from .scoring import thresholds_for_prompt
 from .session_reader import list_recent, format_for_prompt as fmt_sessions
 from .sidecar import read_candidates
-from .state import read as read_state, start_run
+from .state import read as read_state, start_run, locked_state
 from .dreams_md import open_run
 
 # ---------------------------------------------------------------------------
@@ -265,13 +265,17 @@ def build(
     sessions = list_recent(limit=cfg.recent_sessions_limit)
     prior_candidates = read_candidates()
 
-    # Record run start (idempotent if already started)
-    run_ts = start_run(
-        dry_run=dry_run,
-        instructions=effective_instructions,
-        owner_session_id=owner_session_id,
-    )
-    open_run(dry_run=dry_run)
+    # Do not publish an active run until its diary header exists. The lock
+    # prevents another start or finalization from interleaving with either.
+    with locked_state():
+        if read_state().get("current_run") is not None:
+            raise RuntimeError("an active Dreaming run already exists")
+        open_run(dry_run=dry_run)
+        run_ts = start_run(
+            dry_run=dry_run,
+            instructions=effective_instructions,
+            owner_session_id=owner_session_id,
+        )
 
     # Build capacity warning if needed
     capacity_warnings = []

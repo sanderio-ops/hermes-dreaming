@@ -172,6 +172,67 @@ def isolated_build(tmp_path, monkeypatch):
     return {"dream_dir": dream_dir}
 
 
+def test_build_holds_lifecycle_lock_during_header_creation(isolated_build, monkeypatch):
+    import threading
+    entered, release, acquired = threading.Event(), threading.Event(), threading.Event()
+    original = _orch.open_run
+    errors = []
+    def paused(**kwargs):
+        entered.set()
+        assert release.wait(5)
+        original(**kwargs)
+    def build_in_thread():
+        try:
+            build(owner_session_id="owner")
+        except Exception as exc:
+            errors.append(exc)
+    def contender():
+        with _state.locked_state():
+            acquired.set()
+    monkeypatch.setattr(_orch, "open_run", paused)
+    builder = threading.Thread(target=build_in_thread)
+    builder.start()
+    try:
+        assert entered.wait(5)
+        other = threading.Thread(target=contender)
+        other.start()
+        assert not acquired.wait(.3)
+    finally:
+        release.set()
+        builder.join(5)
+        if 'other' in locals():
+            other.join(5)
+    assert acquired.is_set()
+    assert not errors
+
+
+def test_header_write_failure_preserves_existing_diary(isolated_build, monkeypatch):
+    diary = isolated_build["dream_dir"] / "DREAMS.md"
+    diary.write_text("existing diary\n", encoding="utf-8")
+    from pathlib import Path
+    original = Path.open
+    def fail_append(path, mode="r", *args, **kwargs):
+        if path.parent == diary.parent and mode == "a":
+            with original(path, mode, *args, **kwargs) as stream:
+                stream.write("partial header")
+            raise OSError("disk full")
+        return original(path, mode, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", fail_append)
+    with pytest.raises(OSError, match="disk full"):
+        build(owner_session_id="owner")
+    assert diary.read_text() == "existing diary\n"
+    assert _state.read().get("current_run") is None
+
+
+def test_header_failure_does_not_leave_active_run(isolated_build, monkeypatch):
+    def fail(**kwargs):
+        raise OSError("header unavailable")
+    monkeypatch.setattr(_orch, "open_run", fail)
+    with pytest.raises(OSError, match="header unavailable"):
+        build(owner_session_id="owner")
+    assert _state.read().get("current_run") is None
+
+
 def test_build_includes_explicit_instructions_section(isolated_build):
     prompt = build(dry_run=False, instructions="focus on coding-style preferences")
     assert "## Run instructions" in prompt

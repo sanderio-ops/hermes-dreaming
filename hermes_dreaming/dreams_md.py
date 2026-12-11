@@ -25,8 +25,11 @@ Each run appends a horizontal ruler, dated header, and its sections.
 """
 
 import json
+import os
 import re
+import tempfile
 from datetime import datetime
+from pathlib import Path
 
 from .paths import DREAMS_MD, RUNS_DIR
 
@@ -151,14 +154,18 @@ def _strip_stale_stubs(text: str) -> str:
 
 def open_run(dry_run: bool = False) -> None:
     """Append the dated run header to DREAMS.md, stripping any prior stale stubs."""
-    if DREAMS_MD.exists():
-        text = DREAMS_MD.read_text(encoding="utf-8")
-        cleaned = _strip_stale_stubs(text)
-        if cleaned != text:
-            DREAMS_MD.write_text(cleaned, encoding="utf-8")
-    header = _now_header(dry_run)
-    with DREAMS_MD.open("a", encoding="utf-8") as f:
-        f.write(header)
+    text = DREAMS_MD.read_text(encoding="utf-8") if DREAMS_MD.exists() else ""
+    fd, name = tempfile.mkstemp(prefix=".dreams-", dir=DREAMS_MD.parent)
+    os.close(fd)
+    temp = Path(name)
+    try:
+        if DREAMS_MD.exists():
+            os.chmod(temp, DREAMS_MD.stat().st_mode & 0o777)
+        with temp.open("a", encoding="utf-8") as f:
+            f.write(_strip_stale_stubs(text) + _now_header(dry_run))
+        os.replace(temp, DREAMS_MD)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def write_section(section: str, markdown: str) -> str:

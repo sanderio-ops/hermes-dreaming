@@ -60,7 +60,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     except ValueError as e:
         return {"error": str(e)}
 
-    run_ts = current.get("started_at")
+    run_ts = current.get("id") or current.get("started_at")
     if run_ts:
         append_section(run_ts, section, markdown)
 

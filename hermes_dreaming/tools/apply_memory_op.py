@@ -173,7 +173,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
             "error": "no active run: start a cycle with /dreaming run or /dreaming review",
         }
     dry_run = bool(run_info.get("dry_run", False))
-    run_id = run_info.get("started_at", "unknown")
+    run_id = run_info.get("id") or run_info.get("started_at", "unknown")
 
     # Ownership gate — applies to dry-run proposals too, since they write the
     # decisions sidecar. An ownerless run or a mismatched/absent session fails
@@ -275,7 +275,7 @@ def _apply_live(
 
         state = read_state()
         run_info = state.get("current_run", {})
-        run_id = run_info.get("started_at", "unknown")
+        run_id = run_info.get("id") or run_info.get("started_at", "unknown")
         if run_id != expected_run_id:
             return {"applied": False, "dry_run": False, "error": "authorization failed: run changed"}
         changes_applied = run_info.get("changes_applied", 0)

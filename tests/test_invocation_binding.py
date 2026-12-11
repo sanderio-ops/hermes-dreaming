@@ -10,7 +10,7 @@ def test_prompt_exposes_invocation_id(tmp_path):
     subprocess.run([sys.executable, '-c', '''
 from hermes_dreaming import state, orchestration
 prompt = orchestration.build(dry_run=True, owner_session_id='owner')
-run_id = state.read()['current_run']['started_at']
+run_id = state.read()['current_run']['id']
 assert run_id in prompt
 assert 'run_id' in prompt
 '''], env=env, check=True)

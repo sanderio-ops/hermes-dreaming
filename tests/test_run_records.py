@@ -68,7 +68,7 @@ def test_start_run_rejects_replacing_active_run(isolated_paths):
     first = _state.start_run(dry_run=True)
     with pytest.raises(RuntimeError, match="active"):
         _state.start_run(dry_run=True)
-    assert _state.read()["current_run"]["started_at"] == first
+    assert _state.read()["current_run"]["id"] == first
     assert _load_run(isolated_paths["runs_dir"], first)["status"] == "running"
 
 
@@ -78,13 +78,13 @@ def test_stale_finish_cannot_clear_newer_run(isolated_paths):
     second = _state.start_run(dry_run=True)
     with pytest.raises(ValueError, match="run mismatch"):
         _state.finish_run(first, {"success": True})
-    assert _state.read()["current_run"]["started_at"] == second
+    assert _state.read()["current_run"]["id"] == second
 
 
 def test_start_run_records_owner_session_id(isolated_paths):
     run_ts = _state.start_run(dry_run=False, owner_session_id="sess-42")
     current = _state.read()["current_run"]
-    assert current["started_at"] == run_ts
+    assert current["id"] == run_ts
     assert current["owner_session_id"] == "sess-42"
 
 
@@ -128,7 +128,7 @@ def test_start_run_writes_initial_running_record(isolated_paths):
     assert rec["status"] == "running"
     assert rec["dry_run"] is False
     assert rec["instructions"] == "focus on X"
-    assert rec["created_at"] == run_ts
+    assert rec["created_at"] != run_ts
     assert rec["ended_at"] is None
     assert rec["error"] is None
     assert rec["sections"] == {}
@@ -155,7 +155,7 @@ def test_finish_run_canonical_completed_schema(isolated_paths):
     assert rec["dry_run"] is False
     assert rec["error"] is None
     assert rec["id"] == run_ts
-    assert rec["created_at"] == run_ts
+    assert rec["created_at"] != run_ts
     assert rec["ended_at"] is not None
     assert rec["summary"] == {
         "changes_applied": 2,
@@ -178,7 +178,7 @@ def test_finish_run_with_error_marks_failed(isolated_paths):
     assert rec["error"] == {"type": "timeout", "message": "exceeded budget"}
 
     state = _state.read()
-    assert state.get("last_run") == run_ts
+    assert state.get("last_run") == rec["created_at"]
     assert state.get("last_successful_run") in (None, "")  # not advanced on failure
     assert state["last_summary"]["error"] == {"type": "timeout", "message": "exceeded budget"}
 
