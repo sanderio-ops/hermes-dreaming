@@ -12,7 +12,10 @@ second=handle('0 3 * * *')
 assert 'Installed' in first, first
 assert 'Already installed' in second, second
 assert len([j for j in jobs.list_jobs(include_disabled=True) if j['name']=='hermes-dreaming']) == 1
-assert 'dreaming_start_run' in jobs.list_jobs(include_disabled=True)[0]['prompt']
+job=jobs.list_jobs(include_disabled=True)[0]
+assert 'dreaming_start_run' in job['prompt']
+assert job['enabled_toolsets'] == ['dreaming']
+assert 'Start a live Dreaming cycle' in job['prompt']
 '''
     env=os.environ.copy(); env.update(HOME=str(tmp_path), HERMES_HOME=str(tmp_path/'hermes'))
     subprocess.run([sys.executable,'-c',script],env=env,check=True,capture_output=True,text=True,timeout=60)
