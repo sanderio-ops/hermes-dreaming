@@ -38,11 +38,13 @@ jobs:
           chmod 700 "$work_home/home"
 
           docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --entrypoint /opt/hermes/bin/hermes \
             --volume "$work_home:/test" \
             --env HOME=/test/home \
             --env HERMES_HOME=/test/home/.hermes \
             "$HERMES_IMAGE" \
-            hermes plugins install "$PLUGIN" --ref "$EXPECTED_REVISION" --no-enable --yes-deps \
+            plugins install "$PLUGIN" --ref "$EXPECTED_REVISION" --no-enable --yes-deps \
             2>&1 | tee "$work_home/install.log"
 
           # Require the installer to report a clean security scan and the exact pin.
@@ -51,10 +53,12 @@ jobs:
 
           # Read back installed metadata via the same image and isolated HOME.
           docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --entrypoint /opt/hermes/bin/hermes \
             --volume "$work_home:/test" \
             --env HOME=/test/home \
             --env HERMES_HOME=/test/home/.hermes \
-            "$HERMES_IMAGE" hermes plugins list \
+            "$HERMES_IMAGE" plugins list \
             2>&1 | tee "$work_home/plugins.log"
           grep -F "$PLUGIN" "$work_home/plugins.log"
           grep -F "$EXPECTED_REVISION" "$work_home/plugins.log"
