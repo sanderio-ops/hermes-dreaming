@@ -38,6 +38,7 @@ jobs:
           chmod 700 "$work_home/home"
 
           docker run --rm \
+            --init \
             --user "$(id -u):$(id -g)" \
             --entrypoint /opt/hermes/bin/hermes \
             --volume "$work_home:/test" \
@@ -47,18 +48,15 @@ jobs:
             plugins install "$PLUGIN" --ref "$EXPECTED_REVISION" --no-enable --yes-deps \
             2>&1 | tee "$work_home/install.log"
 
-          # Require the installer to report a clean security scan and the exact pin.
-          grep -F 'SAFE' "$work_home/install.log"
-          grep -F "$EXPECTED_REVISION" "$work_home/install.log"
-
-          # Read back installed metadata via the same image and isolated HOME.
+          # A successful SAFE install is quiet; inspect scanner and install metadata.
           docker run --rm \
+            --init \
             --user "$(id -u):$(id -g)" \
-            --entrypoint /opt/hermes/bin/hermes \
+            --entrypoint /opt/hermes/.venv/bin/python \
             --volume "$work_home:/test" \
             --env HOME=/test/home \
             --env HERMES_HOME=/test/home/.hermes \
-            "$HERMES_IMAGE" plugins list \
-            2>&1 | tee "$work_home/plugins.log"
-          grep -F "$PLUGIN" "$work_home/plugins.log"
-          grep -F "$EXPECTED_REVISION" "$work_home/plugins.log"
+            --env EXPECTED_REVISION="$EXPECTED_REVISION" \
+            --env PYTHONPATH=/opt/hermes \
+            "$HERMES_IMAGE" -c 'import json, os; from pathlib import Path; from hermes_cli.plugins_cmd import _scan_on_install_enabled; from hermes_cli.plugins_install_scan import scan_plugin; p=Path(os.environ["HERMES_HOME"])/"plugins"; m=json.loads((p/".install-metadata.json").read_text()); print("INSTALL_METADATA:",json.dumps(m)); assert os.environ["EXPECTED_REVISION"] in json.dumps(m); assert _scan_on_install_enabled(); r=scan_plugin(p/"hermes-dreaming",source="sanderio-ops/hermes-dreaming"); print("SCAN_VERDICT:",r.verdict); assert r.verdict.lower()=="safe"' \
+            2>&1 | tee "$work_home/verification.log"
