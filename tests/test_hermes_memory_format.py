@@ -26,6 +26,40 @@ def test_hermes_and_dreaming_round_trip(tmp_path, monkeypatch, target):
     assert memory_io._parse_entries(path.read_text()) == ['- Updated directive.', 'Another fact']
 
 
+@pytest.mark.parametrize('target', ['memory', 'user'])
+@pytest.mark.parametrize('operation', ['add_empty', 'add', 'replace', 'remove'])
+def test_bom_memory_operations_match_hermes_and_preserve_bytes(tmp_path, monkeypatch, target, operation):
+    MemoryStore = pytest.importorskip('tools.memory_tool_store').MemoryStore
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path / '.hermes'))
+    store = MemoryStore()
+    path = store._path_for(target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = '' if operation == 'add_empty' else '  café first  \n§\nsecond café'
+    path.write_bytes(b'\xef\xbb\xbf' + original.encode('utf-8'))
+    monkeypatch.setattr(memory_io, 'MEMORY_MD' if target == 'memory' else 'USER_MD', path)
+    store.load_from_disk()
+    current = memory_io.read(target)
+    assert current.entries == store._entries_for(target)
+    assert current.raw == original
+    if operation == 'add_empty':
+        result = memory_io.apply_add(path, 'new')
+        expected = 'new'
+    elif operation == 'add':
+        result = memory_io.apply_add(path, 'new')
+        expected = original + '\n§\nnew'
+    elif operation == 'replace':
+        result = memory_io.apply_replace(path, 'café first', 'updated')
+        expected = '  updated  \n§\nsecond café'
+    else:
+        result = memory_io.apply_remove(path, 'café first')
+        expected = 'second café'
+    assert result.ok, result.error
+    assert path.read_bytes() == b'\xef\xbb\xbf' + expected.encode('utf-8')
+    store.load_from_disk()
+    assert store._entries_for(target) == memory_io.read(target).entries
+
+
 def test_undelimited_multiline_is_one_entry_and_partial_mutations_refused(tmp_path):
     path = tmp_path / 'MEMORY.md'
     original = '- First.\n- Second.\ncontext\n'

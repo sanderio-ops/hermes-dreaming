@@ -185,6 +185,17 @@ def _base_params(**overrides):
 # Dry-run tests
 # ---------------------------------------------------------------------------
 
+def test_live_replace_bom_first_entry_preserves_backup_and_sibling(isolated_paths):
+    p = isolated_paths
+    original = b'\xef\xbb\xbfFirst\n\xc2\xa7\nKeep \xef\xbb\xbf inside'
+    p['memory_md'].write_bytes(original)
+    _set_live_run(p['dream_dir'])
+    result = _handler(_base_params(op='replace', old_text='First', new_text='Updated', supersession_confidence=0.99))
+    assert result['applied'], result
+    assert p['memory_md'].read_bytes() == b'\xef\xbb\xbfUpdated\n\xc2\xa7\nKeep \xef\xbb\xbf inside'
+    assert next(p['backups'].rglob('MEMORY.md')).read_bytes() == original
+
+
 def test_unrelated_session_cannot_mutate_live_run(isolated_paths):
     p = isolated_paths
     p["memory_md"].write_text("- Original.\n")

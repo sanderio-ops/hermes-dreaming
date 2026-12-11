@@ -3,6 +3,10 @@ from __future__ import annotations
 """
 Read, parse, and write Hermes durable memory files (MEMORY.md, USER.md).
 
+Reads ignore one leading UTF-8 BOM, like Hermes. Writes use UTF-8 and retain
+an existing leading BOM; files without one stay BOM-free. Interior U+FEFF
+characters are user text and are not stripped. Counts exclude the BOM.
+
 Write helpers are used exclusively by tools/apply_memory_op.py, which
 handles the filelock, backup, run-limit tracking, and sidecar logging.
 """
@@ -109,7 +113,7 @@ def read(target: str) -> MemoryFile:
     else:
         raise ValueError(f"Unknown target: {target!r}. Use 'memory' or 'user'.")
 
-    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
+    raw = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
     return MemoryFile(
         target=target,
         path=path,
@@ -231,28 +235,31 @@ def preview_remove(raw: str, path: Path, old_text: str) -> MutationResult:
 
 def apply_add(path: Path, new_text: str) -> MutationResult:
     """Append *new_text* as a new Hermes entry."""
-    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
+    data = path.read_bytes() if path.exists() else b""
+    raw = data.decode("utf-8-sig")
     result = preview_add(raw, new_text)
     if result.ok:
-        _write_atomic(path, result.new_text)
+        _write_atomic(path, ("\ufeff" if data.startswith(b"\xef\xbb\xbf") else "") + result.new_text)
     return result
 
 
 def apply_replace(path: Path, old_text: str, new_text: str) -> MutationResult:
     """Replace the single entry exactly matching *old_text* with *new_text*."""
-    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
+    data = path.read_bytes() if path.exists() else b""
+    raw = data.decode("utf-8-sig")
     result = preview_replace(raw, path, old_text, new_text)
     if result.ok:
-        _write_atomic(path, result.new_text)
+        _write_atomic(path, ("\ufeff" if data.startswith(b"\xef\xbb\xbf") else "") + result.new_text)
     return result
 
 
 def apply_remove(path: Path, old_text: str) -> MutationResult:
     """Remove the single entry exactly matching *old_text*."""
-    raw = path.read_bytes().decode("utf-8") if path.exists() else ""
+    data = path.read_bytes() if path.exists() else b""
+    raw = data.decode("utf-8-sig")
     result = preview_remove(raw, path, old_text)
     if result.ok:
-        _write_atomic(path, result.new_text)
+        _write_atomic(path, ("\ufeff" if data.startswith(b"\xef\xbb\xbf") else "") + result.new_text)
     return result
 
 
