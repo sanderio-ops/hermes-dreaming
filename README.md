@@ -92,8 +92,14 @@ Installing the upstream repository would not install this fork.
 
 ## Commands
 
+Cron installation is hard-disabled in this fork, regardless of schedule. This
+does not disable or remove existing jobs: they may still execute and must be
+inspected and managed separately. The `run` and `compact` commands and direct
+tools remain capable of live mutation and are unsafe; use disposable profiles
+and synthetic data only. Review mode can still write Dreaming state and reports.
+
 ```
-/dreaming run       — full cycle (schedules + manual)
+/dreaming run       — live cycle (unsafe; isolated synthetic data only)
 /dreaming review    — dry-run; proposes ops without mutating memory
 /dreaming status    — last run, candidate counts, memory usage
 /dreaming compact   — merge duplicates + remove obsolete; no new adds
@@ -106,7 +112,7 @@ hermes dreaming run
 hermes dreaming review
 hermes dreaming status
 hermes dreaming compact
-hermes dreaming install-cron   # register nightly 03:00 cron job
+hermes dreaming install-cron   # disabled; does not change existing jobs
 ```
 
 ## State files

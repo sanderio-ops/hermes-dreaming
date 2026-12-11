@@ -1,141 +1,61 @@
-"""Tests for hermes_dreaming.commands.install_cron."""
-from __future__ import annotations
-
+"""Experimental cron installation must fail closed."""
+import os
+import subprocess
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from hermes_dreaming.commands.install_cron import (
-    handle,
-    _find_existing,
-    _JOB_NAME,
-    _PROMPT,
-)
+from hermes_dreaming.commands.install_cron import handle
 
 
-def _make_job(job_id="abc123", schedule_display="0 3 * * *", enabled=True):
-    return {
-        "id": job_id,
-        "name": _JOB_NAME,
-        "schedule_display": schedule_display,
-        "enabled": enabled,
-        "next_run_at": "2099-01-02T03:00:00+00:00",
-    }
-
-
-# ---------------------------------------------------------------------------
-# _find_existing
-# ---------------------------------------------------------------------------
-
-def test_find_existing_returns_job_when_name_matches():
-    jobs = [_make_job()]
-    result = _find_existing(lambda **kw: jobs)
-    assert result is not None
-    assert result["id"] == "abc123"
-
-
-def test_find_existing_returns_none_when_not_found():
-    jobs = [{"id": "x", "name": "other-job"}]
-    result = _find_existing(lambda **kw: jobs)
-    assert result is None
-
-
-def test_find_existing_returns_none_on_list_error():
-    def bad_list(**kw):
-        raise RuntimeError("db gone")
-    result = _find_existing(bad_list)
-    assert result is None
-
-
-# ---------------------------------------------------------------------------
-# handle — cron module unavailable
-# ---------------------------------------------------------------------------
-
-def test_handle_graceful_when_cron_unavailable():
-    with patch.dict("sys.modules", {"cron.jobs": None}):
-        result = handle()
-    assert "not available" in result.lower() or "error" in result.lower()
-
-
-# ---------------------------------------------------------------------------
-# handle — idempotence (already installed)
-# ---------------------------------------------------------------------------
-
-def test_handle_idempotent_when_job_exists():
-    fake_job = _make_job()
-
+@pytest.mark.parametrize("schedule", [None, "0 3 * * *", "--force"])
+def test_install_cron_is_disabled_without_touching_scheduler(schedule):
     mock_cron = MagicMock()
-    mock_cron.list_jobs.return_value = [fake_job]
-
+    mock_cron.list_jobs.return_value = []
     with patch.dict("sys.modules", {"cron.jobs": mock_cron}):
-        result = handle()
-
-    assert "Already installed" in result
-    assert "abc123" in result
+        result = handle(schedule=schedule)
+    assert "disabled" in result.lower()
+    assert "existing" in result.lower()
     mock_cron.create_job.assert_not_called()
+    mock_cron.list_jobs.assert_not_called()
 
 
-# ---------------------------------------------------------------------------
-# handle — happy path (create)
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("surface", ["direct", "cli", "slash"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_real_cron_store_unchanged_across_entrypoints(tmp_path, surface, existing):
+    script = r'''
+import argparse, os
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+from cron import jobs
+import hermes_dreaming as plugin
+from hermes_dreaming.commands.install_cron import handle
 
-def test_handle_creates_job_when_none_exists():
-    created_job = _make_job(job_id="new999")
-    created_job["schedule_display"] = "At 03:00 every day"
-
-    mock_cron = MagicMock()
-    mock_cron.list_jobs.return_value = []
-    mock_cron.create_job.return_value = created_job
-
-    with patch.dict("sys.modules", {"cron.jobs": mock_cron}):
-        result = handle()
-
-    mock_cron.create_job.assert_called_once()
-    call_kwargs = mock_cron.create_job.call_args
-    assert call_kwargs.kwargs.get("prompt") == _PROMPT
-    assert "new999" in result
-    assert "registered" in result.lower()
-
-
-def test_handle_passes_custom_schedule():
-    created_job = _make_job(job_id="sched001")
-    created_job["schedule_display"] = "At 04:30 every day"
-
-    mock_cron = MagicMock()
-    mock_cron.list_jobs.return_value = []
-    mock_cron.create_job.return_value = created_job
-
-    with patch.dict("sys.modules", {"cron.jobs": mock_cron}):
-        result = handle(schedule="30 4 * * *")
-
-    call_kwargs = mock_cron.create_job.call_args
-    assert "30 4 * * *" in str(call_kwargs)
-
-
-def test_handle_delivers_local():
-    created_job = _make_job(job_id="local001")
-    mock_cron = MagicMock()
-    mock_cron.list_jobs.return_value = []
-    mock_cron.create_job.return_value = created_job
-
-    with patch.dict("sys.modules", {"cron.jobs": mock_cron}):
-        handle()
-
-    call_kwargs = mock_cron.create_job.call_args
-    assert call_kwargs.kwargs.get("deliver") == "local" or "local" in str(call_kwargs)
-
-
-# ---------------------------------------------------------------------------
-# handle — create_job raises
-# ---------------------------------------------------------------------------
-
-def test_handle_reports_error_when_create_fails():
-    mock_cron = MagicMock()
-    mock_cron.list_jobs.return_value = []
-    mock_cron.create_job.side_effect = ValueError("bad schedule")
-
-    with patch.dict("sys.modules", {"cron.jobs": mock_cron}):
-        result = handle(schedule="not-valid")
-
-    assert "Error" in result
-    assert "bad schedule" in result
+if os.environ['EXISTING'] == '1':
+    jobs.create_job(prompt='synthetic existing job', schedule='0 3 * * *', name='hermes-dreaming', deliver='local')
+store = Path(os.environ['HERMES_HOME']) / 'cron' / 'jobs.json'
+before = store.read_bytes() if store.exists() else None
+surface = os.environ['SURFACE']
+if surface == 'direct':
+    result = handle(schedule='0 3 * * *')
+elif surface == 'cli':
+    from hermes_dreaming.cli import handle_cli
+    with patch('builtins.print') as output:
+        handle_cli(argparse.Namespace(dreaming_command='install-cron', schedule='0 3 * * *'))
+    result = output.call_args.args[0]
+else:
+    ctx = MagicMock()
+    with patch.object(plugin, '_check_for_update'):
+        plugin.register(ctx)
+    handler = ctx.register_command.call_args.kwargs['handler']
+    result = handler('install-cron 0 3 * * *')
+assert 'disabled' in result.lower(), result
+assert (store.read_bytes() if store.exists() else None) == before
+assert len(jobs.list_jobs(include_disabled=True)) == int(os.environ['EXISTING'])
+'''
+    env = os.environ.copy()
+    env.update(HOME=str(tmp_path), HERMES_HOME=str(tmp_path / "hermes"),
+               SURFACE=surface, EXISTING=str(int(existing)))
+    subprocess.run([sys.executable, "-c", script], env=env, check=True,
+                   capture_output=True, text=True, timeout=30)

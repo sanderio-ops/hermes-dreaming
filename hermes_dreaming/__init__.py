@@ -116,11 +116,11 @@ _HELP = """\
 /dreaming <subcommand> [instructions]
 
 Subcommands:
-  run           Run a full dreaming cycle (Light → Deep → REM)
+  run           Run a live cycle (unsafe; synthetic isolated data only)
   review        Dry-run: propose memory ops without applying them
   status        Show last run, candidate counts, and memory usage
   compact       Merge duplicates and remove obsolete entries (no new adds)
-  install-cron  Register the nightly dreaming cron job (idempotent)
+  install-cron  Disabled in this experimental fork; existing jobs are unchanged
 
 The `run` and `review` subcommands accept optional free-text instructions
 that focus the cycle (e.g. "focus on coding-style preferences"). When no

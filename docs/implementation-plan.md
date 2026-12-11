@@ -1,5 +1,9 @@
 # Hermes Dreaming Plugin — Implementation Plan
 
+> Historical upstream plan, not current experimental-fork behavior: cron
+> installation is disabled. Do not follow the cron steps below. This fork is
+> not safe for live use; see the README.
+
 ## Context
 
 The repo currently contains only [hermes-dreaming-implementation-brief.md](hermes-dreaming-implementation-brief.md) (a thorough, decided spec). The goal of this plan is to turn that brief into a concrete, executable build for `hermes-dreaming` — a general Hermes plugin that periodically curates Hermes' premium memory (`MEMORY.md` ≈2,200 chars, `USER.md` ≈1,375 chars) by promoting very few new memories, replacing superseded entries, merging duplicates, and removing stale ones.

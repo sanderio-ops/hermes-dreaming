@@ -13,7 +13,7 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     """Add dreaming subcommands to the hermes dreaming argparse parser."""
     subs = parser.add_subparsers(dest="dreaming_command", metavar="<command>")
 
-    run_p = subs.add_parser("run", help="Run a full dreaming cycle")
+    run_p = subs.add_parser("run", help="Run a live cycle (unsafe; isolated synthetic data only)")
     run_p.add_argument(
         "--instructions",
         default="",
@@ -30,11 +30,11 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     subs.add_parser("status",  help="Show last run, candidate counts, memory usage")
     subs.add_parser("compact", help="Merge duplicates and remove obsolete entries")
 
-    install_p = subs.add_parser("install-cron", help="Register the nightly dreaming cron job")
+    install_p = subs.add_parser("install-cron", help="Disabled in this experimental fork; existing jobs unchanged")
     install_p.add_argument(
         "--schedule",
         default=None,
-        help="Cron expression (default value from config: '0 3 * * *')",
+        help="Ignored: cron installation is disabled",
     )
 
 
