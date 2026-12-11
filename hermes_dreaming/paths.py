@@ -18,7 +18,9 @@ def require_active_profile() -> None:
     except ModuleNotFoundError as exc:
         if exc.name != "hermes_constants":
             raise ProfileMismatchError("Dreaming profile resolution failed") from exc
-        return
+        get_hermes_home = lambda: os.path.expanduser(os.path.expandvars(
+            os.environ.get("HERMES_HOME") or str(Path.home() / ".hermes")
+        ))
     except Exception as exc:
         raise ProfileMismatchError("Dreaming profile resolution failed") from exc
     try:

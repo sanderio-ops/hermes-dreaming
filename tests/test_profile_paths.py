@@ -67,6 +67,39 @@ assert not (Path.home() / '.hermes').exists()
 ''')
 
 
+def test_sqlite_resolver_failure_does_not_fall_back(tmp_path):
+    run_isolated(tmp_path, '''
+import sys, types
+module = types.ModuleType('hermes_constants')
+def broken(): raise RuntimeError('resolver failed')
+module.get_hermes_home = broken
+sys.modules['hermes_constants'] = module
+from hermes_dreaming.session_reader import _read_via_sqlite
+try:
+    _read_via_sqlite(5)
+except RuntimeError as exc:
+    assert 'resolver failed' in str(exc)
+else:
+    raise AssertionError('resolver failure silently fell back')
+''')
+
+
+def test_standalone_changed_home_is_rejected(tmp_path):
+    run_isolated(tmp_path, '''
+import os, sys
+sys.modules['hermes_constants'] = None
+from hermes_dreaming.paths import require_active_profile, ProfileMismatchError
+require_active_profile()
+os.environ['HERMES_HOME'] += '-other'
+try:
+    require_active_profile()
+except ProfileMismatchError:
+    pass
+else:
+    raise AssertionError('changed standalone profile accepted')
+''')
+
+
 def test_default_home_when_profile_unset(tmp_path):
     run_isolated(tmp_path, '''
 from pathlib import Path

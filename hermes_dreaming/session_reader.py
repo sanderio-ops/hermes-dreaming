@@ -98,10 +98,13 @@ def _extract_user_turns(messages: list[dict[str, Any]]) -> list[str]:
 def _db_path() -> Path:
     try:
         from hermes_constants import get_hermes_home
-        return Path(get_hermes_home()) / "state.db"
-    except Exception:
-        from .paths import HERMES_HOME
+    except ModuleNotFoundError as exc:
+        if exc.name != "hermes_constants":
+            raise
+        from .paths import HERMES_HOME, require_active_profile
+        require_active_profile()
         return HERMES_HOME / "state.db"
+    return Path(get_hermes_home()) / "state.db"
 
 
 # ---------------------------------------------------------------------------

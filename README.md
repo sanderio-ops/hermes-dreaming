@@ -1,12 +1,14 @@
-# Hermes Dreaming
+# Hermes Dreaming — experimental fork
+
+> **NOT SAFE FOR LIVE USE.** Do not deploy, schedule, or use this fork with real
+> profiles or memories. It is for isolated experiments with synthetic data only.
+> Profile context propagation is not fully solved, and concurrent runs and memory
+> writes remain unsafe. Upstream issues [#16](https://github.com/alejandroiglesias/hermes-dreaming/issues/16)
+> and [#17](https://github.com/alejandroiglesias/hermes-dreaming/issues/17) remain unresolved here.
 
 ## Fork artifact
 
 This fork omits the non-runtime `site/` directory and its GitHub Pages deployment workflow. The site contained documentation that triggered Hermes' plugin installation scanner; it was removed rather than altered to evade the scan. The upstream project and its documentation remain available at [alejandroiglesias/hermes-dreaming](https://github.com/alejandroiglesias/hermes-dreaming). The original MIT copyright and license are preserved in [LICENSE](LICENSE).
-
-[![Security scan](https://github.com/alejandroiglesias/hermes-dreaming/actions/workflows/security.yml/badge.svg)](https://github.com/alejandroiglesias/hermes-dreaming/actions/workflows/security.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/alejandroiglesias/hermes-dreaming/badge)](https://securityscorecards.dev/viewer/?uri=github.com/alejandroiglesias/hermes-dreaming)
-[![Socket Badge](https://socket.dev/api/badge/pypi/package/hermes-dreaming)](https://socket.dev/pypi/package/hermes-dreaming)
 
 A background memory consolidation plugin for [Hermes](https://hermes-agent.nousresearch.com), built around Hermes' small, always-prompt-visible memory model.
 
@@ -24,11 +26,23 @@ A successful run may produce **zero durable writes**. The goal is highest future
 
 **Profile limitation:** Dreaming captures its home at import time. Set `HERMES_HOME` before starting Hermes to use a profile. Context-local switches to another home in the same process are not supported: commands, tools and the session hook fail closed instead of accessing either profile. Use a separate process for each home. This guard covers plugin entry points, not direct calls to internal storage helpers.
 
-## Install
+## Experimental installation example
+
+This branch is not published by this repository's configured upstream remote. For
+an isolated test only, first publish `fix/hermes-home-minimal` to your own fork,
+then substitute that fork's Git URL and the exact 40-character commit SHA from
+that branch below. This is not a recommendation to deploy. Keep the installation
+scanner enabled; do not override or bypass its verdict.
 
 ```bash
-hermes plugins install alejandroiglesias/hermes-dreaming
+# In an isolated environment with a disposable HERMES_HOME and synthetic data:
+hermes plugins install <YOUR_FORK_GIT_URL> --ref <EXPERIMENTAL_BRANCH_COMMIT_SHA> --no-enable
 ```
+
+The URL must point to the fork, not `alejandroiglesias/hermes-dreaming`; the SHA
+must identify the reviewed commit on `fix/hermes-home-minimal`. Installing the
+upstream repository would not install this fork. No remote fork is specified or
+claimed to exist here.
 
 ## Commands
 
