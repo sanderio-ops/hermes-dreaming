@@ -221,8 +221,8 @@ _SEQUENCE = """\
 1. **Light Sleep** — extract candidates → `dreaming_stage_candidates` → `dreaming_write_dream_report("Light Sleep", ...)`
 2. **Deep Sleep** — reflect on candidates vs memory → `dreaming_record_decisions(phase="Deep", decisions=[...], themes=[...], contradictions=[...])` → `dreaming_write_dream_report("Deep Sleep", ...)`
 3. **REM Sleep** — score Deep `promote`/`supersedes`/`merge`/`remove` decisions → `dreaming_apply_memory_op(...)` for each passing operation → `dreaming_record_decisions(phase="REM", decisions=[...])` → `dreaming_write_dream_report("REM Sleep", ...)`
-4. `dreaming_write_dream_report("Summary", ...)` — one short paragraph: N sessions scanned, N candidates staged, N ops applied/proposed, N rejected.
-5. `dreaming_finalize_run(success=true, dry_run={dry_run}, candidates_staged=N, candidates_rejected=M, changes_applied=K)`
+3. `dreaming_write_dream_report("Summary", ...)` — one short paragraph: N sessions scanned, N candidates staged, N ops applied/proposed, N rejected.
+4. `dreaming_finalize_run(run_id=<exact invocation run_id>, success=true, dry_run={dry_run}, candidates_staged=N, candidates_rejected=M, changes_applied=K)`
 
 If the cycle hit an unrecoverable problem, call `dreaming_finalize_run` with
 `success=false` and pass `error_type` (one of: `timeout`, `internal_error`,

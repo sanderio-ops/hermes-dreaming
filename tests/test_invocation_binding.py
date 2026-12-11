@@ -16,6 +16,20 @@ assert 'run_id' in prompt
 '''], env=env, check=True)
 
 
+def test_dedicated_start_tool_returns_bound_id_and_prompt(tmp_path):
+    env = dict(os.environ, HOME=str(tmp_path), HERMES_HOME=str(tmp_path / 'profile'))
+    subprocess.run([sys.executable, '-c', '''
+from hermes_dreaming import state
+from hermes_dreaming.tools.start_run import handler
+result = handler({'dry_run': True, 'instructions': 'synthetic'}, session_id='runtime-session')
+assert result['run_id'] == state.read()['current_run']['id']
+assert state.read()['current_run']['owner_session_id'] == 'runtime-session'
+assert result['dry_run'] is True and result['run_id'] in result['prompt']
+assert 'Light Sleep' in result['prompt'] and 'dreaming_finalize_run' in result['prompt']
+assert handler({'dry_run': False})['error']
+'''], env=env, check=True)
+
+
 @pytest.mark.parametrize('name,params', [
     ('stage_candidates', {'candidates': []}),
     ('record_decisions', {'phase': 'Deep', 'decisions': []}),

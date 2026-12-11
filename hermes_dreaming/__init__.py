@@ -202,7 +202,7 @@ def register(ctx) -> None:
     # --- Agent-callable tools ---
     from .tools import (
         get_state, stage_candidates, record_decisions,
-        apply_memory_op, write_dream_report, finalize_run,
+        apply_memory_op, write_dream_report, finalize_run, start_run,
     )
 
     def _json_handler(h):
@@ -216,7 +216,7 @@ def register(ctx) -> None:
         return wrapped
 
     for mod in (get_state, stage_candidates, record_decisions,
-                apply_memory_op, write_dream_report, finalize_run):
+                apply_memory_op, write_dream_report, finalize_run, start_run):
         ctx.register_tool(
             name=mod.SCHEMA["name"],
             toolset="dreaming",
