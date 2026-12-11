@@ -60,6 +60,51 @@ def test_bom_memory_operations_match_hermes_and_preserve_bytes(tmp_path, monkeyp
     assert store._entries_for(target) == memory_io.read(target).entries
 
 
+@pytest.mark.parametrize('target', ['memory', 'user'])
+@pytest.mark.parametrize('operation', ['add', 'replace', 'remove'])
+def test_leading_feff_boundary_never_loses_entries(tmp_path, monkeypatch, target, operation):
+    MemoryStore = pytest.importorskip('tools.memory_tool_store').MemoryStore
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path / '.hermes'))
+    store = MemoryStore()
+    path = store._path_for(target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = {'add': '', 'replace': 'first', 'remove': 'first\n§\n\ufeffsecond'}[operation]
+    path.write_bytes(original.encode('utf-8'))
+    monkeypatch.setattr(memory_io, 'MEMORY_MD' if target == 'memory' else 'USER_MD', path)
+    if operation == 'add':
+        result = memory_io.apply_add(path, '\ufeffnew')
+        expected = ['\ufeffnew']
+    elif operation == 'replace':
+        result = memory_io.apply_replace(path, 'first', '\ufeffnew')
+        expected = ['\ufeffnew']
+    else:
+        result = memory_io.apply_remove(path, 'first')
+        expected = ['\ufeffsecond']
+    if result.ok:
+        store.load_from_disk()
+        assert store._entries_for(target) == expected
+        assert memory_io.read(target).entries == expected
+    else:
+        assert path.read_bytes() == original.encode('utf-8')
+
+
+@pytest.mark.parametrize('bom', [b'', b'\xef\xbb\xbf'])
+def test_interior_feff_survives_mutations(tmp_path, monkeypatch, bom):
+    MemoryStore = pytest.importorskip('tools.memory_tool_store').MemoryStore
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path / '.hermes'))
+    store = MemoryStore()
+    path = store._path_for('memory')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bom + 'first\n§\n\ufeffsecond'.encode('utf-8'))
+    assert memory_io.apply_add(path, 'third\ufeffvalue').ok
+    assert memory_io.apply_replace(path, 'first', 'updated').ok
+    store.load_from_disk()
+    assert store._entries_for('memory') == ['updated', '\ufeffsecond', 'third\ufeffvalue']
+    assert path.read_bytes().startswith(bom + b'updated')
+
+
 def test_undelimited_multiline_is_one_entry_and_partial_mutations_refused(tmp_path):
     path = tmp_path / 'MEMORY.md'
     original = '- First.\n- Second.\ncontext\n'

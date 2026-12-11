@@ -183,6 +183,15 @@ def _find_line(lines: list[str], old_text: str) -> int:
     return -1 if idx is None else idx
 
 
+def _safe_result(raw: str, updated: str, expected: list[str]) -> MutationResult:
+    # Preview lacks BOM metadata; refuse even with a BOM to avoid data loss.
+    if updated.startswith("\ufeff"):
+        return MutationResult(ok=False, error="leading U+FEFF would be ambiguous with a UTF-8 BOM")
+    if _parse_entries(updated) != expected:
+        return MutationResult(ok=False, error="delimiter boundary would change entries")
+    return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
+
+
 def preview_add(raw: str, new_text: str) -> MutationResult:
     """Return the add result without writing it."""
     if "\r" in raw or "\r" in new_text:
@@ -192,9 +201,7 @@ def preview_add(raw: str, new_text: str) -> MutationResult:
     if "\n§\n" in new_text:
         return MutationResult(ok=False, error="new_text must be a single entry")
     updated = raw + ("\n§\n" if raw else "") + new_text.strip()
-    if _parse_entries(updated) != _parse_entries(raw) + [new_text.strip()]:
-        return MutationResult(ok=False, error="delimiter boundary would change existing entries")
-    return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
+    return _safe_result(raw, updated, _parse_entries(raw) + [new_text.strip()])
 
 
 def preview_replace(raw: str, path: Path, old_text: str, new_text: str) -> MutationResult:
@@ -215,9 +222,7 @@ def preview_replace(raw: str, path: Path, old_text: str, new_text: str) -> Mutat
     expected = _parse_entries(raw)
     entry_idx = sum(bool(c.strip()) for c in raw.split("\n§\n")[:idx])
     expected[entry_idx] = new_text.strip()
-    if _parse_entries(updated) != expected:
-        return MutationResult(ok=False, error="delimiter boundary would change entries")
-    return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
+    return _safe_result(raw, updated, expected)
 
 
 def preview_remove(raw: str, path: Path, old_text: str) -> MutationResult:
@@ -228,9 +233,12 @@ def preview_remove(raw: str, path: Path, old_text: str) -> MutationResult:
     idx, error = _resolve_line(chunks, old_text, path)
     if idx is None:
         return MutationResult(ok=False, error=error)
+    expected = _parse_entries(raw)
+    entry_idx = sum(bool(c.strip()) for c in chunks[:idx])
+    del expected[entry_idx]
     del chunks[idx]
     updated = "\n§\n".join(chunks)
-    return MutationResult(ok=True, new_text=updated, char_delta=len(updated) - len(raw))
+    return _safe_result(raw, updated, expected)
 
 
 def apply_add(path: Path, new_text: str) -> MutationResult:
