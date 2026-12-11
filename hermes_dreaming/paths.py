@@ -1,7 +1,12 @@
+import os
 from pathlib import Path
 
+HERMES_HOME = Path(os.path.expanduser(os.path.expandvars(
+    os.environ.get("HERMES_HOME") or str(Path.home() / ".hermes")
+)))
+
 # Hermes built-in memory files
-HERMES_MEMORIES_DIR = Path.home() / ".hermes" / "memories"
+HERMES_MEMORIES_DIR = HERMES_HOME / "memories"
 MEMORY_MD = HERMES_MEMORIES_DIR / "MEMORY.md"
 USER_MD = HERMES_MEMORIES_DIR / "USER.md"
 
@@ -9,7 +14,7 @@ MEMORY_MD_LIMIT = 2200  # characters
 USER_MD_LIMIT = 1375    # characters
 
 # Dreaming state directory
-DREAMING_DIR = Path.home() / ".hermes" / "dreaming"
+DREAMING_DIR = HERMES_HOME / "dreaming"
 
 DREAMS_MD = DREAMING_DIR / "DREAMS.md"
 STATE_JSON = DREAMING_DIR / "state.json"

@@ -100,7 +100,8 @@ def _db_path() -> Path:
         from hermes_constants import get_hermes_home
         return Path(get_hermes_home()) / "state.db"
     except Exception:
-        return Path.home() / ".hermes" / "state.db"
+        from .paths import HERMES_HOME
+        return HERMES_HOME / "state.db"
 
 
 # ---------------------------------------------------------------------------
