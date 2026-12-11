@@ -155,6 +155,15 @@ dependencies and subprocess errors fail the tests; they are not skipped. The
 surface harness captures CLI/gateway injection, then explicitly passes the prompt
 and session ID into the real agent loop; it is not a full interactive UI test.
 
+To include the installed-Hermes memory format and writer-race tests, also set
+`HERMES_SOURCE` to the Hermes source directory and add it to the runner's
+`PYTHONPATH`. The runner and race subprocesses need Hermes' own dependencies as
+well as Dreaming's. For a compatible Python version, one option is to append the
+existing Hermes virtualenv's site-packages directory to both `PYTHONPATH` and
+`DREAMING_TEST_DEPS` (read-only; do not install into that virtualenv). The
+race suite intentionally skips the USER reset case; it characterizes the
+uncooperative dashboard reset against MEMORY instead.
+
 ## Design
 
 See [docs/implementation-brief.md](docs/implementation-brief.md) for the full design brief.
