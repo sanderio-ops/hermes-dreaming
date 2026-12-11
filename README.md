@@ -93,6 +93,33 @@ dreaming:
   max_changes_per_run: 3
 ```
 
+## Isolated tests
+
+The full suite includes CLI and gateway dispatch tests that start the real Hermes
+agent loop in separate processes with disposable homes and a local scripted
+provider. They require a Hermes checkout with `.venv/bin/python`; set
+`HERMES_ROOT` if it is not `/opt/hermes`. The subprocess uses Hermes' Python,
+not the test runner's Python, so installing Dreaming dependencies only in the
+runner venv does not make them available to it. Do not install them into a live
+Hermes environment. For example, using a scratch directory and a test venv with
+the same Python version and platform as Hermes:
+
+```bash
+SCRATCH=$(mktemp -d)
+python3 -m venv "$SCRATCH/venv"
+"$SCRATCH/venv/bin/python" -m pip install -e '.[dev]'
+"$SCRATCH/venv/bin/python" -m pip install --target "$SCRATCH/deps" 'filelock>=3.13' 'PyYAML>=6.0'
+mkdir -p "$SCRATCH/home"
+HOME="$SCRATCH/home" HERMES_HOME="$SCRATCH/home/profile" \
+  DREAMING_TEST_DEPS="$SCRATCH/deps" \
+  "$SCRATCH/venv/bin/python" -m pytest tests
+```
+
+`DREAMING_TEST_DEPS` is added only to the isolated subprocess import path. Missing
+dependencies and subprocess errors fail the tests; they are not skipped. The
+surface harness captures CLI/gateway injection, then explicitly passes the prompt
+and session ID into the real agent loop; it is not a full interactive UI test.
+
 ## Design
 
 See [docs/implementation-brief.md](docs/implementation-brief.md) for the full design brief.
