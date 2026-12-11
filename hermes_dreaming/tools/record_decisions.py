@@ -11,7 +11,7 @@ to decisions.jsonl for audit. Does not mutate durable memory.
 from typing import Any
 
 from ..sidecar import append_decisions
-from ..state import resolve_run_owner, _serialized
+from ..state import resolve_run_invocation, _serialized
 
 SCHEMA = {
     "name": "dreaming_record_decisions",
@@ -24,6 +24,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "run_id": {"type": "string", "description": "Exact run identifier from this invocation's prompt."},
             "phase": {
                 "type": "string",
                 "enum": ["Deep", "REM"],
@@ -114,7 +115,7 @@ SCHEMA = {
                 ),
             },
         },
-        "required": ["phase", "decisions"],
+        "required": ["run_id", "phase", "decisions"],
     },
 }
 
@@ -130,7 +131,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     if not isinstance(decisions, list):
         return {"error": "'decisions' must be a list"}
 
-    current, error = resolve_run_owner(ctx.get("session_id"))
+    current, error = resolve_run_invocation(ctx.get("session_id"), params.get("run_id"))
     if error:
         return {"error": error}
     run_id = current.get("started_at", "unknown")

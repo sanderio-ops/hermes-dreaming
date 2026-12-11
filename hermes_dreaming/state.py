@@ -257,6 +257,16 @@ def finish_run(
     write(state)
 
 
+def resolve_run_invocation(session_id: str | None, run_id: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve an invocation while the caller holds the lifecycle lock."""
+    current, error = resolve_run_owner(session_id)
+    if error or current is None:
+        return None, error or "no active Dreaming run"
+    if not isinstance(run_id, str) or not run_id or run_id != current.get("started_at"):
+        return None, "run identifier missing or does not match active run"
+    return current, None
+
+
 def authorize_live_mutation(session_id: str | None) -> tuple[bool, str | None]:
     """Decide whether ``session_id`` may mutate durable memory for the active run.
 

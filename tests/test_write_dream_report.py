@@ -19,6 +19,11 @@ import hermes_dreaming.dreams_md as _dreams
 import hermes_dreaming.tools.write_dream_report as _wdr
 
 
+def _handler(params, **ctx):
+    current = _state.read().get("current_run") or {}
+    return _wdr.handler({"run_id": current.get("started_at"), **params}, **ctx)
+
+
 @pytest.fixture(autouse=True)
 def isolated_paths(tmp_path, monkeypatch):
     dream_dir = tmp_path / "dreaming"
@@ -63,7 +68,7 @@ def test_handler_appends_to_dreams_md(isolated_paths):
     dreams_md = isolated_paths["dream_dir"] / "DREAMS.md"
     dreams_md.write_text("\n## 2099-01-01 03:00 UTC — Dreaming run\n")
 
-    result = _wdr.handler({"section": "Light Sleep", "markdown": "scanned 5 sessions"}, session_id="owner")
+    result = _handler({"section": "Light Sleep", "markdown": "scanned 5 sessions"}, session_id="owner")
 
     assert result == {"written": True, "section": "Light Sleep"}
     assert "### Light Sleep" in dreams_md.read_text()
@@ -75,7 +80,7 @@ def test_handler_strips_redundant_rem_heading(isolated_paths):
     dreams_md = isolated_paths["dream_dir"] / "DREAMS.md"
     dreams_md.write_text("\n## 2099-01-01 03:00 UTC — Dreaming run\n")
 
-    _wdr.handler({
+    _handler({
         "section": "REM Sleep",
         "markdown": (
             "### REM Sleep\n"
@@ -105,7 +110,7 @@ def test_handler_strips_redundant_summary_headings(isolated_paths):
     dreams_md = isolated_paths["dream_dir"] / "DREAMS.md"
     dreams_md.write_text("\n## 2099-01-01 03:00 UTC — Dreaming run\n")
 
-    _wdr.handler({
+    _handler({
         "section": "Summary",
         "markdown": (
             "### Summary\n"
@@ -133,7 +138,7 @@ def test_handler_writes_section_to_sidecar(isolated_paths):
     dreams_md = isolated_paths["dream_dir"] / "DREAMS.md"
     dreams_md.write_text("\n## 2099-01-01 03:00 UTC — Dreaming run\n")
 
-    _wdr.handler({"section": "Light Sleep", "markdown": "first section"}, session_id="owner")
+    _handler({"section": "Light Sleep", "markdown": "first section"}, session_id="owner")
 
     sidecar = isolated_paths["dream_dir"] / "runs" / f"{run_ts.replace(':', '-')}.sections.json"
     assert sidecar.exists()
@@ -146,9 +151,9 @@ def test_handler_accumulates_multiple_sections_in_sidecar(isolated_paths):
     dreams_md = isolated_paths["dream_dir"] / "DREAMS.md"
     dreams_md.write_text("\n## 2099-01-01 03:00 UTC — Dreaming run\n")
 
-    _wdr.handler({"section": "Light Sleep", "markdown": "light content"}, session_id="owner")
-    _wdr.handler({"section": "Deep Sleep", "markdown": "deep content"}, session_id="owner")
-    _wdr.handler({"section": "Summary", "markdown": "summary content"}, session_id="owner")
+    _handler({"section": "Light Sleep", "markdown": "light content"}, session_id="owner")
+    _handler({"section": "Deep Sleep", "markdown": "deep content"}, session_id="owner")
+    _handler({"section": "Summary", "markdown": "summary content"}, session_id="owner")
 
     sidecar = isolated_paths["dream_dir"] / "runs" / f"{run_ts.replace(':', '-')}.sections.json"
     data = json.loads(sidecar.read_text())
@@ -163,7 +168,7 @@ def test_handler_rejects_missing_current_run(isolated_paths):
     dreams_md.write_text("\n## 2099-01-01 03:00 UTC — Dreaming run\n")
 
     before = dreams_md.read_text()
-    result = _wdr.handler({"section": "Light Sleep", "markdown": "orphan section"}, session_id="owner")
+    result = _handler({"section": "Light Sleep", "markdown": "orphan section"}, session_id="owner")
 
     assert result == {"error": "no active Dreaming run"}
     assert dreams_md.read_text() == before
@@ -178,15 +183,15 @@ def test_handler_rejects_missing_current_run(isolated_paths):
 
 def test_handler_returns_error_for_unknown_section(isolated_paths):
     _set_current_run(isolated_paths["dream_dir"])
-    result = _wdr.handler({"section": "Made Up", "markdown": "some content"}, session_id="owner")
+    result = _handler({"section": "Made Up", "markdown": "some content"}, session_id="owner")
     assert "section" in result["error"].lower()
 
 
 def test_handler_returns_error_when_section_missing(isolated_paths):
-    result = _wdr.handler({"markdown": "some content"})
+    result = _handler({"markdown": "some content"})
     assert result == {"error": "'section' is required"}
 
 
 def test_handler_returns_error_when_markdown_missing(isolated_paths):
-    result = _wdr.handler({"section": "Light Sleep"})
+    result = _handler({"section": "Light Sleep"})
     assert result == {"error": "'markdown' is required"}

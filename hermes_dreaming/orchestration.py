@@ -282,7 +282,12 @@ def build(
                 "prefer replace/merge/remove over add."
             )
 
-    sections = [_FRAMING]
+    sections = [_FRAMING, (
+        f"Invocation run_id: `{run_ts}`. Pass this exact run_id to every "
+        "dreaming_stage_candidates, dreaming_record_decisions, "
+        "dreaming_apply_memory_op, dreaming_write_dream_report and "
+        "dreaming_finalize_run call. Do not substitute another run's id."
+    )]
 
     if effective_instructions:
         sections.append(_format_instructions_section(effective_instructions))

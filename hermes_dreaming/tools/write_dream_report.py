@@ -12,7 +12,7 @@ current run record so DREAMS.md can be regenerated from runs/.
 from typing import Any
 
 from ..dreams_md import write_section
-from ..state import append_section, resolve_run_owner, _serialized
+from ..state import append_section, resolve_run_invocation, _serialized
 
 SCHEMA = {
     "name": "dreaming_write_dream_report",
@@ -24,6 +24,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "run_id": {"type": "string", "description": "Exact run identifier from this invocation's prompt."},
             "section": {
                 "type": "string",
                 "enum": ["Light Sleep", "Deep Sleep", "REM Sleep", "Summary"],
@@ -34,7 +35,7 @@ SCHEMA = {
                 "description": "Markdown content for this section.",
             },
         },
-        "required": ["section", "markdown"],
+        "required": ["run_id", "section", "markdown"],
     },
 }
 
@@ -50,7 +51,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     if not markdown:
         return {"error": "'markdown' is required"}
 
-    current, error = resolve_run_owner(ctx.get("session_id"))
+    current, error = resolve_run_invocation(ctx.get("session_id"), params.get("run_id"))
     if error:
         return {"error": error}
 

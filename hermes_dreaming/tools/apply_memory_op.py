@@ -49,7 +49,7 @@ from ..state import (
     _serialized,
     locked_state,
     read as read_state,
-    resolve_run_owner,
+    resolve_run_invocation,
     write as write_state,
 )
 
@@ -67,6 +67,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "run_id": {"type": "string", "description": "Exact run identifier from this invocation's prompt."},
             "op": {
                 "type": "string",
                 "enum": ["add", "replace", "remove"],
@@ -112,7 +113,7 @@ SCHEMA = {
                 ),
             },
         },
-        "required": ["op", "target", "reason", "sources", "score"],
+        "required": ["run_id", "op", "target", "reason", "sources", "score"],
     },
 }
 
@@ -177,7 +178,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     # Ownership gate — applies to dry-run proposals too, since they write the
     # decisions sidecar. An ownerless run or a mismatched/absent session fails
     # closed before any state is touched.
-    _, owner_err = resolve_run_owner(session_id)
+    _, owner_err = resolve_run_invocation(session_id, params.get("run_id"))
     if owner_err:
         return {
             "applied": False,

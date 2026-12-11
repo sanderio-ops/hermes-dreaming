@@ -9,7 +9,7 @@ Call at the very end of every Dreaming cycle (both run and review modes).
 
 from typing import Any
 
-from ..state import ERROR_TYPES, resolve_run_owner, finish_run, _serialized
+from ..state import ERROR_TYPES, resolve_run_invocation, finish_run, _serialized
 
 SCHEMA = {
     "name": "dreaming_finalize_run",
@@ -22,6 +22,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "run_id": {"type": "string", "description": "Exact run identifier from this invocation's prompt."},
             "success": {
                 "type": "boolean",
                 "description": "Whether the cycle completed without errors.",
@@ -62,7 +63,7 @@ SCHEMA = {
                 "description": "Short human-readable reason. Required when success=false.",
             },
         },
-        "required": ["success", "dry_run"],
+        "required": ["run_id", "success", "dry_run"],
     },
 }
 
@@ -70,9 +71,10 @@ SCHEMA = {
 @guarded_entrypoint
 @_serialized
 def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
-    current, auth_error = resolve_run_owner(ctx.get("session_id"))
+    current, auth_error = resolve_run_invocation(ctx.get("session_id"), params.get("run_id"))
     if auth_error:
         return {"error": auth_error}
+
     run_ts = current.get("started_at", "unknown")
 
     success = bool(params.get("success", False))

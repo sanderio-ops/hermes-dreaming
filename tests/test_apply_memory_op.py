@@ -114,7 +114,8 @@ def _set_live_run(dream_dir: Path, run_id: str = "2099-01-01T03:00:00+00:00") ->
 def _handler(params, **kw) -> dict:
     """Invoke the tool as if dispatched from the owning session."""
     kw.setdefault("session_id", _OWNER)
-    return _tool.handler(params, **kw)
+    current = _state.read().get("current_run") or {}
+    return _tool.handler({"run_id": current.get("started_at"), **params}, **kw)
 
 
 def _set_dry_run(dream_dir: Path, run_id: str = "2099-01-01T03:00:00+00:00") -> None:

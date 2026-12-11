@@ -225,7 +225,7 @@ def test_finish_run_folds_in_sections(isolated_paths):
 
 def test_finalize_tool_defaults_error_type_when_unsuccessful(isolated_paths):
     run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
-    result = _finalize.handler({"success": False, "dry_run": False}, session_id="owner")
+    result = _finalize.handler({"run_id": run_ts, "success": False, "dry_run": False}, session_id="owner")
     rec = _load_run(isolated_paths["runs_dir"], run_ts)
 
     assert rec["status"] == "failed"
@@ -237,6 +237,7 @@ def test_finalize_tool_defaults_error_type_when_unsuccessful(isolated_paths):
 def test_finalize_tool_coerces_unknown_error_type(isolated_paths):
     run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
     _finalize.handler({
+        "run_id": run_ts,
         "success": False,
         "dry_run": False,
         "error_type": "made_up_thing",
@@ -253,6 +254,7 @@ def test_finalize_tool_coerces_unknown_error_type(isolated_paths):
 def test_finalize_tool_accepts_known_error_type(isolated_paths):
     run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
     _finalize.handler({
+        "run_id": run_ts,
         "success": False,
         "dry_run": False,
         "error_type": "tool_error",
@@ -266,6 +268,7 @@ def test_finalize_tool_accepts_known_error_type(isolated_paths):
 def test_finalize_tool_success_leaves_no_error(isolated_paths):
     run_ts = _state.start_run(dry_run=False, instructions="", owner_session_id="owner")
     _finalize.handler({
+        "run_id": run_ts,
         "success": True,
         "dry_run": False,
         "changes_applied": 1,

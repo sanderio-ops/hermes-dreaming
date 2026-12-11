@@ -11,7 +11,7 @@ by content hash so repeated runs do not accumulate duplicates.
 from typing import Any
 
 from ..sidecar import append_candidates
-from ..state import resolve_run_owner, _serialized
+from ..state import resolve_run_invocation, _serialized
 
 SCHEMA = {
     "name": "dreaming_stage_candidates",
@@ -24,6 +24,7 @@ SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
+            "run_id": {"type": "string", "description": "Exact run identifier from this invocation's prompt."},
             "candidates": {
                 "type": "array",
                 "description": "List of candidate memory objects to stage.",
@@ -73,7 +74,7 @@ SCHEMA = {
                 },
             }
         },
-        "required": ["candidates"],
+        "required": ["run_id", "candidates"],
     },
 }
 
@@ -85,7 +86,7 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     if not isinstance(candidates, list):
         return {"error": "'candidates' must be a list"}
 
-    current, error = resolve_run_owner(ctx.get("session_id"))
+    current, error = resolve_run_invocation(ctx.get("session_id"), params.get("run_id"))
     if error:
         return {"error": error}
     run_id = current.get("started_at", "unknown")
