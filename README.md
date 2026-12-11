@@ -34,6 +34,22 @@ call; crash recovery is not atomic across state, memory, and audit files. Writer
 outside Dreaming do not take its state lock and can race memory updates. These are
 open blockers, not guarantees of safe operation.
 
+Startup uses a `state.json.start-uncertain` marker, durably written before the
+pending-to-running transition. Once the marker is published, a startup error or
+interruption leaves it in place:
+new starts, tool authorization, and finalization are blocked, even if state says
+`running`. Preserve the marker, state, run record, diary and logs for operator
+inspection; do not automatically remove the marker or retry. A missing or unknown
+run status likewise requires manual investigation. Recovery must be performed
+only after confirming no run is active and reconciling all affected files.
+
+This guard relies on the filesystem and storage honoring successful fsyncs; a
+failed fsync, power loss, storage failure, or loss of a newly created parent
+directory can make durability unknowable. It cannot guarantee safety against
+arbitrary crashes or faulty storage. Marker removal is intentionally not fsynced:
+a crash may restore it after a successful start, causing a safe false alarm.
+Startup, diary, memory and audit writes are not one atomic transaction.
+
 ## Experimental installation example
 
 For an isolated test only, use the public `sanderio-ops/hermes-dreaming` fork

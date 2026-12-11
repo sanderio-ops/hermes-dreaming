@@ -44,6 +44,92 @@ def test_fsync_failure_before_replace_preserves_previous_state(monkeypatch):
     assert state.STATE_JSON.read_bytes() == before
 
 
+@pytest.mark.parametrize('status', [None, 'unknown', 'completed', 42])
+def test_invalid_run_status_denies_owner(status):
+    current = {'started_at': 'time', 'owner_session_id': 'owner', 'dry_run': False}
+    if status is not None:
+        current['status'] = status
+    state.write({'current_run': current})
+    assert state.authorize_live_mutation('owner')[0] is False
+
+
+def test_invalid_status_cannot_be_finalized():
+    state.write({'current_run': {'id': 'id', 'started_at': 'time', 'status': 'unknown'}})
+    before = state.STATE_JSON.read_bytes()
+    with pytest.raises(ValueError, match='manual recovery'):
+        state.finish_run('id', {'success': True})
+    assert state.STATE_JSON.read_bytes() == before
+    assert not state.RUNS_DIR.exists()
+
+
+def test_start_directory_fsync_failure_after_running_rename_denies_mutation(monkeypatch):
+    replace = os.replace
+    fsync = os.fsync
+    renamed_running = False
+
+    def track_replace(src, dst):
+        nonlocal renamed_running
+        replace(src, dst)
+        if str(dst) == str(state.STATE_JSON):
+            renamed_running = json.loads(state.STATE_JSON.read_text())['current_run']['status'] == 'running'
+
+    def fail_directory(fd):
+        if renamed_running:
+            raise OSError('running directory fsync failure')
+        fsync(fd)
+
+    monkeypatch.setattr(os, 'replace', track_replace)
+    monkeypatch.setattr(os, 'fsync', fail_directory)
+    with pytest.raises(OSError, match='running directory fsync failure'):
+        state.start_run(owner_session_id='owner')
+    assert state.read()['current_run']['status'] == 'running'
+    current = state.read()['current_run']
+    assert json.loads(state._start_guard_path().read_text())['run_id'] == current['id']
+    assert state._run_record_path(current['id']).exists()
+    assert state.authorize_live_mutation('owner')[0] is False
+    script = '''
+import sys
+from pathlib import Path
+from hermes_dreaming import state
+state.STATE_JSON = Path(sys.argv[1]) / 'state.json'
+assert state.authorize_live_mutation('owner')[0] is False
+'''
+    subprocess.run([sys.executable, '-c', script, str(state.STATE_JSON.parent)], check=True)
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.finish_run(current['id'], {'success': True})
+    with pytest.raises(RuntimeError):
+        state.start_run(owner_session_id='owner')
+
+
+def test_running_file_fsync_failure_before_rename_preserves_pending(monkeypatch):
+    original_write = state.write
+
+    def write_with_fault(data):
+        if data['current_run']['status'] == 'running':
+            monkeypatch.setattr(os, 'fsync', lambda fd: (_ for _ in ()).throw(OSError('file fsync failure')))
+        return original_write(data)
+
+    monkeypatch.setattr(state, 'write', write_with_fault)
+    with pytest.raises(OSError, match='file fsync failure'):
+        state.start_run(owner_session_id='owner')
+    assert state.read()['current_run']['status'] == 'pending'
+    assert state._start_guard_path().exists()
+    assert state.authorize_live_mutation('owner')[0] is False
+
+
+def test_diary_exception_preserves_guard_and_evidence():
+    def fail():
+        raise OSError('diary failed')
+    with pytest.raises(OSError, match='diary failed'):
+        state.start_run(owner_session_id='owner', open_diary=fail)
+    current = state.read()['current_run']
+    assert state._run_record_path(current['id']).exists()
+    assert state._start_guard_path().exists()
+    assert state.authorize_live_mutation('owner')[0] is False
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.finish_run(current['id'], {'success': True})
+
+
 def test_failed_record_leaves_pending_run_that_cannot_mutate(monkeypatch):
     def fail(*args):
         raise OSError('record failure')
@@ -53,9 +139,9 @@ def test_failed_record_leaves_pending_run_that_cannot_mutate(monkeypatch):
     current = state.read()['current_run']
     assert current['status'] == 'pending'
     assert state.authorize_live_mutation('owner')[0] is False
-    with pytest.raises(ValueError, match='pending'):
+    with pytest.raises(RuntimeError, match='manual recovery'):
         state.finish_run(current['id'], {'success': True})
-    with pytest.raises(RuntimeError, match='active'):
+    with pytest.raises(RuntimeError, match='manual recovery'):
         state.start_run(owner_session_id='owner')
 
 
@@ -88,8 +174,8 @@ state.start_run(owner_session_id='owner', open_diary=diary)
     assert result.returncode == -9
     current = state.read()['current_run']
     assert current['status'] == ('running' if boundary == 'running' else 'pending')
-    assert state.authorize_live_mutation('owner')[0] == (boundary == 'running')
-    with pytest.raises(RuntimeError, match='active'):
+    assert state.authorize_live_mutation('owner')[0] is False
+    with pytest.raises(RuntimeError, match='manual recovery'):
         state.start_run(owner_session_id='owner')
     if boundary != 'pending':
         record = json.loads(state._run_record_path(current['id']).read_text())

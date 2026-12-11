@@ -99,6 +99,7 @@ def _set_live_run(dream_dir: Path, run_id: str = "2099-01-01T03:00:00+00:00") ->
         json.dumps({
             "current_run": {
                 "started_at": run_id,
+                "status": "running",
                 "dry_run": False,
                 "changes_applied": 0,
                 "adds_applied": 0,
@@ -124,6 +125,7 @@ def _set_dry_run(dream_dir: Path, run_id: str = "2099-01-01T03:00:00+00:00") -> 
         json.dumps({
             "current_run": {
                 "started_at": run_id,
+                "status": "running",
                 "dry_run": True,
                 "owner_session_id": _OWNER,
                 "changes_applied": 0,
@@ -472,6 +474,7 @@ class TestRunLimits:
             json.dumps({
                 "current_run": {
                     "started_at": "2099-01-01T03:00:00+00:00",
+                    "status": "running",
                     "dry_run": False,
                     "changes_applied": changes,
                     "adds_applied": adds,

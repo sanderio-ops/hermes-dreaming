@@ -23,7 +23,7 @@ def test_legacy_timestamp_run_can_be_resolved_and_finished(tmp_path, monkeypatch
     monkeypatch.setattr(state, "RUNS_DIR", tmp_path / "runs")
     timestamp = "2026-01-01T00:00:00+00:00"
     state.write({"current_run": {"id": timestamp, "started_at": timestamp,
-                                 "created_at": timestamp, "owner_session_id": "owner"}})
+                                 "created_at": timestamp, "owner_session_id": "owner", "status": "running"}})
     assert state.resolve_run_invocation("owner", timestamp)[0] is not None
     state.finish_run(timestamp, {"success": True})
     assert state.read()["last_run"] == timestamp

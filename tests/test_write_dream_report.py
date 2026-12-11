@@ -48,6 +48,7 @@ def _set_current_run(dream_dir, run_ts: str = "2099-01-01T03:00:00+00:00") -> st
         json.dumps({
             "current_run": {
                 "started_at": run_ts,
+                "status": "running",
                 "id": run_ts,
                 "dry_run": False,
                 "instructions": "",

@@ -78,6 +78,18 @@ def _sections_sidecar_path(run_ts: str):
     return RUNS_DIR / f"{run_ts.replace(':', '-')}.sections.json"
 
 
+def _start_guard_path():
+    return STATE_JSON.with_name(STATE_JSON.name + ".start-uncertain")
+
+
+def _check_start_guard() -> None:
+    try:
+        _start_guard_path().stat()
+    except FileNotFoundError:
+        return
+    raise RuntimeError("Dreaming start requires manual recovery: uncertainty marker exists")
+
+
 def _atomic_json(path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(data, indent=2)
@@ -166,12 +178,16 @@ def resolve_run_owner(session_id: str | None) -> tuple[dict[str, Any] | None, st
     use this (or ``authorize_live_mutation``) instead of bootstrapping a fresh
     run — no tool may fabricate an ownerless ``current_run``.
     """
+    try:
+        _check_start_guard()
+    except RuntimeError as exc:
+        return None, str(exc)
     state = read()
     current = state.get("current_run")
     if not isinstance(current, dict) or not current.get("started_at"):
         return None, "no active Dreaming run"
-    if current.get("status") == "pending":
-        return None, "Dreaming run start is pending recovery"
+    if current.get("status") != "running":
+        return None, "Dreaming run is not running; manual recovery may be required"
     owner = current.get("owner_session_id")
     if not owner:
         return None, "run has no owning session"
@@ -208,6 +224,7 @@ def start_run(
     so a tool dispatched from any other session cannot ride the run's live
     (mutating) permissions.
     """
+    _check_start_guard()
     ts = _now_iso()
     run_id = str(uuid.uuid4())
     current = {
@@ -221,6 +238,8 @@ def start_run(
     state = read()
     if state.get("current_run") is not None:
         raise RuntimeError("an active Dreaming run already exists")
+    # Persist a conservative guard before any state can become running.
+    _atomic_json(_start_guard_path(), {"run_id": run_id, "created_at": ts})
     state["current_run"] = {**current, "status": "pending", "started_at": ts}
     write(state)
 
@@ -237,6 +256,8 @@ def start_run(
         open_diary()
     state["current_run"]["status"] = "running"
     write(state)
+    # A crash may resurrect the un-fsynced unlink, safely blocking recovery.
+    _start_guard_path().unlink()
     return run_id
 
 
@@ -247,10 +268,11 @@ def finish_run(
     error: dict[str, Any] | None = None,
 ) -> None:
     """Persist run record and update state after a completed run."""
+    _check_start_guard()
     state = read()
     current = state.get("current_run") or {}
-    if current.get("status") == "pending":
-        raise ValueError("pending Dreaming run requires manual recovery")
+    if current.get("status") != "running":
+        raise ValueError("non-running Dreaming run requires manual recovery")
     if (current.get("id") or current.get("started_at")) != run_ts:
         raise ValueError("run mismatch: refusing to finalize a different or absent run")
     success = bool(summary.get("success")) and error is None
