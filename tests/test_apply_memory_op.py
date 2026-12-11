@@ -203,6 +203,8 @@ def test_live_operation_rejects_replaced_run_with_same_owner(isolated_paths, mon
 
     def replace_run(*args, **kwargs):
         result = original(*args, **kwargs)
+        current = _state.read()["current_run"]["started_at"]
+        _state.finish_run(current, {"success": True})
         _state.start_run(dry_run=False, owner_session_id=_OWNER)
         return result
 

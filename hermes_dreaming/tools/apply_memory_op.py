@@ -46,6 +46,7 @@ from ..scoring import ProposedOp, validate_op, thresholds_for_prompt
 from ..sidecar import append_decisions, append_promotion, existing_promotion_hashes
 from ..state import (
     authorize_live_mutation,
+    _serialized,
     locked_state,
     read as read_state,
     resolve_run_owner,
@@ -153,6 +154,7 @@ def _preview_mutation(proposed: ProposedOp, current_raw: str, path: Path) -> Mut
 
 
 @guarded_entrypoint
+@_serialized
 def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     ensure_dirs()
     state = read_state()

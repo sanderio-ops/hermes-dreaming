@@ -11,7 +11,7 @@ by content hash so repeated runs do not accumulate duplicates.
 from typing import Any
 
 from ..sidecar import append_candidates
-from ..state import resolve_run_owner
+from ..state import resolve_run_owner, _serialized
 
 SCHEMA = {
     "name": "dreaming_stage_candidates",
@@ -79,6 +79,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
+@_serialized
 def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     candidates = params.get("candidates", [])
     if not isinstance(candidates, list):

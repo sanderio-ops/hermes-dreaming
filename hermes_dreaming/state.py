@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from functools import wraps
 from datetime import datetime, timezone
 from typing import Any, Iterator
+from threading import local
 from filelock import FileLock
 
 from .paths import STATE_JSON, RUNS_DIR
@@ -13,6 +14,7 @@ from .paths import STATE_JSON, RUNS_DIR
 logger = logging.getLogger(__name__)
 
 _STATE_LOCK_TIMEOUT = 10
+_lock_context = local()
 
 
 def _state_lock() -> FileLock:
@@ -29,8 +31,17 @@ def locked_state() -> Iterator[None]:
     race a concurrent finalize and lose an update.
     """
     STATE_JSON.parent.mkdir(parents=True, exist_ok=True)
-    with _state_lock():
+    path = str(STATE_JSON)
+    if getattr(_lock_context, "path", None) == path:
         yield
+        return
+    with _state_lock():
+        previous = getattr(_lock_context, "path", None)
+        _lock_context.path = path
+        try:
+            yield
+        finally:
+            _lock_context.path = previous
 
 
 def _serialized(fn):
@@ -181,6 +192,8 @@ def start_run(
         "owner_session_id": owner_session_id,
     }
     state = read()
+    if state.get("current_run") is not None:
+        raise RuntimeError("an active Dreaming run already exists")
     state["current_run"] = {**current, "started_at": ts}
     write(state)
 

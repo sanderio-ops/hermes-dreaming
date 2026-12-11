@@ -12,7 +12,7 @@ current run record so DREAMS.md can be regenerated from runs/.
 from typing import Any
 
 from ..dreams_md import write_section
-from ..state import append_section, resolve_run_owner
+from ..state import append_section, resolve_run_owner, _serialized
 
 SCHEMA = {
     "name": "dreaming_write_dream_report",
@@ -40,6 +40,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
+@_serialized
 def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     section = params.get("section", "")
     markdown = params.get("markdown", "")

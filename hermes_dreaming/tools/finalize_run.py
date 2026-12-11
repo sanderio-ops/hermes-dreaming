@@ -9,7 +9,7 @@ Call at the very end of every Dreaming cycle (both run and review modes).
 
 from typing import Any
 
-from ..state import ERROR_TYPES, resolve_run_owner, finish_run
+from ..state import ERROR_TYPES, resolve_run_owner, finish_run, _serialized
 
 SCHEMA = {
     "name": "dreaming_finalize_run",
@@ -68,6 +68,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
+@_serialized
 def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     current, auth_error = resolve_run_owner(ctx.get("session_id"))
     if auth_error:

@@ -11,7 +11,7 @@ to decisions.jsonl for audit. Does not mutate durable memory.
 from typing import Any
 
 from ..sidecar import append_decisions
-from ..state import resolve_run_owner
+from ..state import resolve_run_owner, _serialized
 
 SCHEMA = {
     "name": "dreaming_record_decisions",
@@ -120,6 +120,7 @@ SCHEMA = {
 
 
 @guarded_entrypoint
+@_serialized
 def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
     phase = params.get("phase", "Deep")
     decisions = params.get("decisions", [])
