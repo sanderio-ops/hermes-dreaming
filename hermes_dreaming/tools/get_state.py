@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 dreaming_get_state — read-only snapshot of current dreaming state.
@@ -56,6 +57,7 @@ SCHEMA = {
 }
 
 
+@guarded_entrypoint
 def handler(_params: dict[str, Any], **_) -> dict[str, Any]:
     ensure_run = _params.get("ensure_run", True)
     dry_run = bool(_params.get("dry_run", False))

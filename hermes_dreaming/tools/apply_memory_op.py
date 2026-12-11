@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 dreaming_apply_memory_op — the only tool that may mutate MEMORY.md / USER.md.
@@ -151,6 +152,7 @@ def _preview_mutation(proposed: ProposedOp, current_raw: str, path: Path) -> Mut
     return MutationResult(ok=False, error=f"unknown op: {proposed.op!r}")
 
 
+@guarded_entrypoint
 def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     ensure_dirs()
     state = read_state()

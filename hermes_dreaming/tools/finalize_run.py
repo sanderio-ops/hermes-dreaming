@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 dreaming_finalize_run — record run completion to state.json and runs/.
@@ -66,6 +67,7 @@ SCHEMA = {
 }
 
 
+@guarded_entrypoint
 def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     state = read_state()
     current = state.get("current_run") or ensure_current_run(

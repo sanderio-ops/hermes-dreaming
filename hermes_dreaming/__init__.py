@@ -8,13 +8,14 @@ CLI subcommands, and hooks.
 """
 
 import json
+import contextvars
 import logging
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
-from .paths import ensure_dirs, DREAMING_DIR
+from .paths import ensure_dirs, DREAMING_DIR, require_active_profile, ProfileMismatchError
 from . import state as _state
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ def _read_update_cache() -> str | None:
 
 def _fetch_and_cache_latest() -> str | None:
     """Hit the GitHub releases API and write the cache. Returns latest version or None."""
+    require_active_profile()
     try:
         with urllib.request.urlopen(  # nosec B310 - safe: HTTPS to GitHub API with timeout
             _RELEASES_URL, timeout=5,
@@ -57,6 +59,7 @@ def _fetch_and_cache_latest() -> str | None:
         logger.warning("hermes-dreaming: update fetch failed", exc_info=True)
         return None
     latest = tag.lstrip("v")
+    require_active_profile()
     try:
         _UPDATE_CACHE_FILE.write_text(json.dumps({"ts": time.time(), "latest": latest}))
     except Exception:
@@ -85,6 +88,7 @@ def _notify_if_update_available(latest: str | None) -> None:
 
 def _check_for_update() -> None:
     """Notify from cache immediately; refresh cache in background."""
+    require_active_profile()
     try:
         cached = _read_update_cache()
     except Exception:
@@ -98,13 +102,15 @@ def _check_for_update() -> None:
 
     def _refresh():
         try:
+            require_active_profile()
             latest = _fetch_and_cache_latest()
             if latest and not cached:
                 _notify_if_update_available(latest)
         except Exception:
             logger.warning("hermes-dreaming: background update check failed", exc_info=True)
 
-    threading.Thread(target=_refresh, daemon=True).start()
+    context = contextvars.copy_context()
+    threading.Thread(target=lambda: context.run(_refresh), daemon=True).start()
 
 _HELP = """\
 /dreaming <subcommand> [instructions]
@@ -131,9 +137,14 @@ Examples:
 
 
 def register(ctx) -> None:
+    require_active_profile()
     ensure_dirs()
 
     def _handle_slash(raw_args: str) -> str:
+        try:
+            require_active_profile()
+        except ProfileMismatchError as exc:
+            return str(exc)
         argv = raw_args.strip().split()
         sub = argv[0].lower() if argv else "help"
 
@@ -196,6 +207,10 @@ def register(ctx) -> None:
 
     def _json_handler(h):
         def wrapped(params, **kw):
+            try:
+                require_active_profile()
+            except ProfileMismatchError as exc:
+                return json.dumps({"error": str(exc)})
             result = h(params, **kw)
             return json.dumps(result, default=str) if isinstance(result, dict) else result
         return wrapped
@@ -211,6 +226,10 @@ def register(ctx) -> None:
 
     # --- Lightweight session pointer hook ---
     def _on_session_end(session_id: str = "", **kwargs):
+        try:
+            require_active_profile()
+        except ProfileMismatchError:
+            return
         if session_id:
             try:
                 _state.record_session_pointer(session_id)

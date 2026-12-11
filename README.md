@@ -22,6 +22,8 @@ A successful run may produce **zero durable writes**. The goal is highest future
 
 > Note: memory mutations take effect on the **next** session start (Hermes loads memory as a frozen snapshot at session init).
 
+**Profile limitation:** Dreaming captures its home at import time. Set `HERMES_HOME` before starting Hermes to use a profile. Context-local switches to another home in the same process are not supported: commands, tools and the session hook fail closed instead of accessing either profile. Use a separate process for each home. This guard covers plugin entry points, not direct calls to internal storage helpers.
+
 ## Install
 
 ```bash

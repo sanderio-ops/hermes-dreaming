@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 dreaming_record_decisions — Deep and REM phase tool.
@@ -118,6 +119,7 @@ SCHEMA = {
 }
 
 
+@guarded_entrypoint
 def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     phase = params.get("phase", "Deep")
     decisions = params.get("decisions", [])

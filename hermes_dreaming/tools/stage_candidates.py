@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 dreaming_stage_candidates — Light phase tool.
@@ -77,6 +78,7 @@ SCHEMA = {
 }
 
 
+@guarded_entrypoint
 def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     candidates = params.get("candidates", [])
     if not isinstance(candidates, list):

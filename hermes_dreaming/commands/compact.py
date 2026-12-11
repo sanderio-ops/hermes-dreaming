@@ -1,10 +1,12 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 # Phase 1 stub — full implementation in Phase 2+.
 # Runs a focused REM-only cycle: merge duplicates and remove obsolete entries.
 # Does not add new entries.
 
 
+@guarded_entrypoint
 def handle(args: str = "") -> str:
     return (
         "## /dreaming compact\n\n"

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 from pathlib import Path
 
@@ -13,6 +14,7 @@ def _count_lines(path: Path) -> int:
     return sum(1 for line in path.read_text().splitlines() if line.strip())
 
 
+@guarded_entrypoint
 def handle(args: str = "") -> str:
     state = read_state()
 

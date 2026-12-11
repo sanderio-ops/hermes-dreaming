@@ -1,9 +1,44 @@
 import os
+from functools import wraps
 from pathlib import Path
 
 HERMES_HOME = Path(os.path.expanduser(os.path.expandvars(
     os.environ.get("HERMES_HOME") or str(Path.home() / ".hermes")
 )))
+
+
+class ProfileMismatchError(RuntimeError):
+    """The active Hermes profile cannot safely use cached Dreaming paths."""
+
+
+def require_active_profile() -> None:
+    """Reject context-local switches before accessing any profile data."""
+    try:
+        from hermes_constants import get_hermes_home
+    except ModuleNotFoundError as exc:
+        if exc.name != "hermes_constants":
+            raise ProfileMismatchError("Dreaming profile resolution failed") from exc
+        return
+    except Exception as exc:
+        raise ProfileMismatchError("Dreaming profile resolution failed") from exc
+    try:
+        active = Path(get_hermes_home()).expanduser().resolve()
+        captured = HERMES_HOME.expanduser().resolve()
+    except Exception as exc:
+        raise ProfileMismatchError("Dreaming profile resolution failed") from exc
+    if active != captured:
+        raise ProfileMismatchError(
+            "Dreaming does not support switching Hermes profiles in this process; "
+            "start a separate process with the desired HERMES_HOME."
+        )
+
+
+def guarded_entrypoint(func):
+    @wraps(func)
+    def wrapped(*args, **kwargs):
+        require_active_profile()
+        return func(*args, **kwargs)
+    return wrapped
 
 # Hermes built-in memory files
 HERMES_MEMORIES_DIR = HERMES_HOME / "memories"

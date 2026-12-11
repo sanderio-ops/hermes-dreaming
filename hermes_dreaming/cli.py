@@ -40,6 +40,8 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
 
 def handle_cli(args: argparse.Namespace) -> None:
     """Dispatch hermes dreaming <subcommand> to the matching handler."""
+    from .paths import require_active_profile
+    require_active_profile()
     sub = getattr(args, "dreaming_command", None)
 
     if sub is None or sub == "help":

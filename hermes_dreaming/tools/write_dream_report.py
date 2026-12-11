@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 dreaming_write_dream_report — append a section to DREAMS.md.
@@ -38,6 +39,7 @@ SCHEMA = {
 }
 
 
+@guarded_entrypoint
 def handler(params: dict[str, Any], **_) -> dict[str, Any]:
     section = params.get("section", "")
     markdown = params.get("markdown", "")

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..paths import guarded_entrypoint
 
 """
 /dreaming install-cron (or `hermes dreaming install-cron`)
@@ -17,6 +18,7 @@ _PROMPT = (
 )
 
 
+@guarded_entrypoint
 def handle(schedule: str | None = None) -> str:
     try:
         from cron.jobs import create_job, list_jobs
