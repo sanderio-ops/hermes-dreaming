@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import subprocess
 import sys
 
@@ -53,6 +54,38 @@ def test_invalid_run_status_denies_owner(status):
     assert state.authorize_live_mutation('owner')[0] is False
 
 
+def test_dangling_marker_blocks_authorization_start_and_finalize(tmp_path):
+    state.write({'current_run': {'id': 'id', 'started_at': 'time', 'status': 'running',
+                                 'owner_session_id': 'owner', 'dry_run': False}})
+    before = state.STATE_JSON.read_bytes()
+    marker = state._start_guard_path()
+    marker.symlink_to(tmp_path / 'missing-target')
+    allowed, reason = state.authorize_live_mutation('owner')
+    assert allowed is False
+    assert reason is not None and 'manual recovery' in reason
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.start_run(owner_session_id='owner')
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.finish_run('id', {'success': True})
+    assert state.STATE_JSON.read_bytes() == before
+    assert marker.is_symlink()
+    assert not state.RUNS_DIR.exists()
+
+
+def test_marker_lookup_errors_propagate(monkeypatch):
+    from pathlib import Path
+
+    def denied(_path):
+        raise PermissionError('marker lookup denied')
+    monkeypatch.setattr(Path, 'lstat', denied)
+    with pytest.raises(PermissionError, match='marker lookup denied'):
+        state.authorize_live_mutation('owner')
+    with pytest.raises(PermissionError, match='marker lookup denied'):
+        state.start_run(owner_session_id='owner')
+    with pytest.raises(PermissionError, match='marker lookup denied'):
+        state.finish_run('id', {'success': True})
+
+
 def test_invalid_status_cannot_be_finalized():
     state.write({'current_run': {'id': 'id', 'started_at': 'time', 'status': 'unknown'}})
     before = state.STATE_JSON.read_bytes()
@@ -60,6 +93,94 @@ def test_invalid_status_cannot_be_finalized():
         state.finish_run('id', {'success': True})
     assert state.STATE_JSON.read_bytes() == before
     assert not state.RUNS_DIR.exists()
+
+
+@pytest.mark.parametrize('boundary', ['marker_directory', 'record_file', 'record_directory'])
+def test_start_fsync_boundaries_leave_visible_guard(monkeypatch, boundary):
+    atomic = state._atomic_json
+    fsync = os.fsync
+    active = None
+    diary_calls = []
+
+    def tracked_atomic(path, data):
+        nonlocal active
+        active = ('marker' if path == state._start_guard_path() else
+                  'record' if path.parent == state.RUNS_DIR else 'state')
+        try:
+            return atomic(path, data)
+        finally:
+            active = None
+
+    def fault(fd):
+        kind = 'directory' if stat.S_ISDIR(os.fstat(fd).st_mode) else 'file'
+        if f'{active}_{kind}' == boundary:
+            raise OSError(f'{boundary} fsync failure')
+        fsync(fd)
+
+    monkeypatch.setattr(state, '_atomic_json', tracked_atomic)
+    monkeypatch.setattr(os, 'fsync', fault)
+    with pytest.raises(OSError, match=boundary):
+        state.start_run(owner_session_id='owner', open_diary=lambda: diary_calls.append(True))
+    marker = state._start_guard_path()
+    assert marker.is_file()
+    assert not diary_calls
+    current = state.read().get('current_run')
+    if boundary == 'marker_directory':
+        assert current is None
+    else:
+        assert current['status'] == 'pending'
+        assert state._run_record_path(current['id']).exists() is (boundary == 'record_directory')
+    assert state.authorize_live_mutation('owner')[0] is False
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.start_run(owner_session_id='owner')
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.finish_run(current['id'] if current else 'id', {'success': True})
+
+
+def test_marker_unlink_failure_leaves_running_state_blocked(monkeypatch):
+    from pathlib import Path
+    unlink = Path.unlink
+
+    def fault(path, *args, **kwargs):
+        if path == state._start_guard_path():
+            raise OSError('marker unlink failure')
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', fault)
+    with pytest.raises(OSError, match='marker unlink failure'):
+        state.start_run(owner_session_id='owner')
+    current = state.read()['current_run']
+    assert current['status'] == 'running'
+    assert state._start_guard_path().is_file()
+    assert state._run_record_path(current['id']).is_file()
+    assert state.authorize_live_mutation('owner')[0] is False
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.start_run(owner_session_id='owner')
+    with pytest.raises(RuntimeError, match='manual recovery'):
+        state.finish_run(current['id'], {'success': True})
+
+
+def test_process_death_after_marker_unlink_leaves_running_unguarded(tmp_path):
+    script = r'''
+import os, sys
+from pathlib import Path
+from hermes_dreaming import state
+root = Path(sys.argv[1])
+state.STATE_JSON = root / 'state.json'; state.RUNS_DIR = root / 'runs'
+unlink = Path.unlink
+def stop_after_unlink(path, *args, **kwargs):
+    result = unlink(path, *args, **kwargs)
+    if path == state._start_guard_path(): os._exit(73)
+    return result
+Path.unlink = stop_after_unlink
+state.start_run(owner_session_id='owner')
+'''
+    result = subprocess.run([sys.executable, '-c', script, str(tmp_path)],
+                            env={**os.environ, 'HOME': str(tmp_path)})
+    assert result.returncode == 73
+    assert state.read()['current_run']['status'] == 'running'
+    assert not state._start_guard_path().exists()
+    assert state.authorize_live_mutation('owner') == (True, None)
 
 
 def test_start_directory_fsync_failure_after_running_rename_denies_mutation(monkeypatch):

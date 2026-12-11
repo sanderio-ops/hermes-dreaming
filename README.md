@@ -34,21 +34,24 @@ call; crash recovery is not atomic across state, memory, and audit files. Writer
 outside Dreaming do not take its state lock and can race memory updates. These are
 open blockers, not guarantees of safe operation.
 
-Startup uses a `state.json.start-uncertain` marker, durably written before the
-pending-to-running transition. Once the marker is published, a startup error or
-interruption leaves it in place:
-new starts, tool authorization, and finalization are blocked, even if state says
-`running`. Preserve the marker, state, run record, diary and logs for operator
-inspection; do not automatically remove the marker or retry. A missing or unknown
-run status likewise requires manual investigation. Recovery must be performed
-only after confirming no run is active and reconciling all affected files.
+Startup writes `state.json.start-uncertain` before creating pending state. A marker
+entry of any type, including a dangling symlink, blocks new starts, tool
+authorization and finalization; lookup errors other than absence propagate. If an
+error occurs after marker rename but before its directory fsync succeeds, the
+entry can be visible even though its durability is unknown. While the entry is
+visible, preserve it, state, run record, diary and logs for operator inspection;
+do not automatically remove it or retry. A missing or unknown run status likewise
+requires manual investigation. Recovery requires confirming no run is active and
+reconciling all affected files.
 
-This guard relies on the filesystem and storage honoring successful fsyncs; a
-failed fsync, power loss, storage failure, or loss of a newly created parent
-directory can make durability unknowable. It cannot guarantee safety against
-arbitrary crashes or faulty storage. Marker removal is intentionally not fsynced:
-a crash may restore it after a successful start, causing a safe false alarm.
-Startup, diary, memory and audit writes are not one atomic transaction.
+The marker is unlinked only after writing running state; unlink failure leaves a
+visible marker and blocks the run. After unlink succeeds, however, a process can
+fail before start returns or the prompt is delivered, leaving a running state with
+no marker. Marker removal is not fsynced, so a crash may instead restore it and
+cause a false alarm. The guard relies on filesystem and storage fsync behavior;
+failed fsyncs, power loss, storage failure or unsynced newly created parents can
+make durability unknowable. It does not guarantee safety across arbitrary crashes
+or faulty storage. Startup, diary, memory and audit writes are not one transaction.
 
 ## Experimental installation example
 

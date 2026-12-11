@@ -84,7 +84,7 @@ def _start_guard_path():
 
 def _check_start_guard() -> None:
     try:
-        _start_guard_path().stat()
+        _start_guard_path().lstat()
     except FileNotFoundError:
         return
     raise RuntimeError("Dreaming start requires manual recovery: uncertainty marker exists")
