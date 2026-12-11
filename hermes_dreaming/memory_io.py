@@ -8,7 +8,9 @@ handles the filelock, backup, run-limit tracking, and sidecar logging.
 """
 
 import os
+import stat
 import tempfile
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,20 +19,42 @@ from typing import NamedTuple
 from .paths import MEMORY_MD, USER_MD, MEMORY_MD_LIMIT, USER_MD_LIMIT
 
 
+class TargetLockTimeout(TimeoutError):
+    """The cooperating target lock was not available before the deadline."""
+
+
 @contextmanager
-def hermes_target_lock(path: Path):
+def hermes_target_lock(path: Path, *, timeout: float = 5.0):
     """Lock Hermes's persistent per-target inode; never unlink or nest this lock."""
     # Fail closed where flock is unavailable rather than perform an unsafe write.
     import fcntl
 
+    if not getattr(os, "O_NOFOLLOW", 0):
+        raise RuntimeError("O_NOFOLLOW is required for target locks")
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_suffix(path.suffix + ".lock")
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
     fd = os.open(lock_path, flags, 0o600)
     try:
-        os.fchmod(fd, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"Target lock is not a regular file: {lock_path}")
+        if info.st_uid != os.geteuid():
+            raise OSError(f"Target lock owner does not match effective user: {lock_path}")
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TargetLockTimeout(f"Timed out acquiring target lock: {lock_path}")
+                time.sleep(min(0.05, remaining))
         try:
+            current = os.stat(lock_path, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+                raise OSError(f"Target lock inode changed: {lock_path}")
             yield
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)

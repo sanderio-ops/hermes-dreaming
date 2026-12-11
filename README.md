@@ -43,7 +43,11 @@ paths that do not supply a session ID cannot complete a cycle. Run replacement a
 sidecar/report writes are not transactionally isolated from every concurrent tool
 call; crash recovery is not atomic across state, memory, and audit files. Live
 mutations share the target `.md.lock` with cooperating Hermes MemoryStore writers,
-using POSIX flock; lock files must never be deleted or replaced while writers run.
+using POSIX flock; Dreaming waits up to five seconds for a target lock, then
+returns an error without a memory mutation. It requires O_NOFOLLOW, a regular
+lock file owned by the effective user, and an unchanged inode at acquisition.
+This check cannot prevent replacement after acquisition; lock files must never be
+deleted or replaced while writers run.
 This does **not** protect against writers that ignore that lock. In particular,
 the Hermes dashboard reset can delete memory during a Dreaming write and Dreaming
 can silently restore the deleted content. Manual edits and other uncooperative

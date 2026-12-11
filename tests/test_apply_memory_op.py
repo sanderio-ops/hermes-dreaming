@@ -28,6 +28,36 @@ import hermes_dreaming.tools.apply_memory_op as _tool
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+
+
+@pytest.mark.parametrize('target', ['memory', 'user'])
+def test_target_timeout_returns_error_and_releases_state_lock(isolated_paths, monkeypatch, target):
+    import fcntl
+    import os
+    from functools import partial
+
+    p = isolated_paths
+    _set_live_run(p['dream_dir'])
+    path = p[target + '_md']
+    path.write_text('original')
+    lock = path.with_suffix('.md.lock')
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    monkeypatch.setattr(_tool, 'hermes_target_lock', partial(_mio.hermes_target_lock, timeout=0.05))
+    before_state = (p['dream_dir'] / 'state.json').read_bytes()
+    try:
+        result = _handler({'op': 'add', 'target': target, 'new_text': 'new',
+                           'reason': 'test', 'sources': ['test'], 'score': 0.99})
+        assert not result['applied'] and 'timed out' in result['error'].lower()
+        assert path.read_text() == 'original'
+        assert (p['dream_dir'] / 'state.json').read_bytes() == before_state
+        assert not list(p['backups'].glob('*')) and not p['promotions'].exists() and not p['decisions'].exists()
+        with _state.locked_state():
+            pass
+    finally:
+        os.close(fd)
+
+
 def _content_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 

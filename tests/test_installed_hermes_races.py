@@ -11,7 +11,7 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("scenario", ["hermes_waits", "dreaming_waits", "dashboard_reset"])
+@pytest.mark.parametrize("scenario", ["hermes_waits", "dreaming_waits", "dashboard_reset", "hermes_timeout"])
 @pytest.mark.parametrize("target", ["memory", "user"])
 def test_installed_hermes_writers(tmp_path, scenario, target):
     if scenario == "dashboard_reset" and target == "user":
@@ -93,6 +93,25 @@ def _exercise(scenario, target):
 
     def hermes():
         return MemoryStore().add(target, "Hermes entry.")
+
+    if scenario == 'hermes_timeout':
+        from functools import partial
+        apply_memory_op.hermes_target_lock = partial(original_dream_lock, timeout=0.1)
+        state_before = paths.STATE_JSON.read_bytes()
+        original_text = mem.read_bytes()
+        with original_hermes_lock(mem):
+            inode = mem.with_suffix('.md.lock').stat().st_ino
+            result = dreaming()
+            assert not result['applied'] and 'timed out' in result['error'].lower(), result
+            assert mem.read_bytes() == original_text
+            assert paths.STATE_JSON.read_bytes() == state_before
+            assert mem.with_suffix('.md.lock').stat().st_ino == inode
+        with original_hermes_lock(mem):
+            pass
+        from hermes_dreaming.state import locked_state
+        with locked_state():
+            pass
+        return
 
     if scenario in ("hermes_waits", "dashboard_reset"):
         memory_io._write_atomic = pause_dreaming

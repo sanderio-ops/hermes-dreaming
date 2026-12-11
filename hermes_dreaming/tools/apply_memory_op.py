@@ -29,6 +29,7 @@ from ..config import load as load_config
 from ..memory_io import (
     MutationResult,
     hermes_target_lock,
+    TargetLockTimeout,
     apply_add,
     apply_remove,
     apply_replace,
@@ -251,7 +252,10 @@ def handler(params: dict[str, Any], **ctx) -> dict[str, Any]:
             "hash": op_hash,
         }
 
-    return _apply_live(proposed, op_hash, session_id, run_id, cfg)
+    try:
+        return _apply_live(proposed, op_hash, session_id, run_id, cfg)
+    except TargetLockTimeout as exc:
+        return {"applied": False, "dry_run": False, "error": str(exc)}
 
 
 def _apply_live(
