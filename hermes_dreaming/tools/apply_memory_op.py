@@ -28,6 +28,7 @@ from typing import Any
 from ..config import load as load_config
 from ..memory_io import (
     MutationResult,
+    hermes_target_lock,
     apply_add,
     apply_remove,
     apply_replace,
@@ -268,7 +269,10 @@ def _apply_live(
     # read-modify-write of ``current_run`` counters cannot lose an update to a
     # concurrent ``finish_run``. Re-authorize under the lock to close the
     # TOCTOU window between the handler's check and the actual mutation.
-    with locked_state():
+    # Lock order: lifecycle/state, then the exact Hermes target lock. The latter
+    # spans preview, backup and write, and is never reacquired by memory_io.
+    target_path = MEMORY_MD if proposed.target == "memory" else USER_MD
+    with locked_state(), hermes_target_lock(target_path):
         authorized, auth_err = authorize_live_mutation(session_id)
         if not authorized:
             return {"applied": False, "dry_run": False, "error": f"authorization failed: {auth_err}"}

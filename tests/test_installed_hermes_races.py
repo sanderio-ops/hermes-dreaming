@@ -1,9 +1,7 @@
-"""Opt-in integration against a real Hermes checkout; all data is synthetic.
+"""Opt-in real Hermes integration; all homes and memories are synthetic.
 
-Run with HERMES_SOURCE=/path/to/hermes python -m pytest tests/test_installed_hermes_races.py.
-These are regression *characterization* tests: the observed lost writes are bugs,
-not desired behavior. No production code is patched; only the write boundary is
-instrumented to force the interleaving.
+HERMES_SOURCE=/opt/hermes python -m pytest tests/test_installed_hermes_races.py
+The reset characterization intentionally demonstrates an unresolved unsafe race.
 """
 import os
 from pathlib import Path
@@ -13,27 +11,30 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("other", ["memory_store", "dashboard_reset", "lock_interop"])
-def test_installed_hermes_uncoordinated_writers(tmp_path, other):
+@pytest.mark.parametrize("scenario", ["hermes_waits", "dreaming_waits", "dashboard_reset"])
+@pytest.mark.parametrize("target", ["memory", "user"])
+def test_installed_hermes_writers(tmp_path, scenario, target):
+    if scenario == "dashboard_reset" and target == "user":
+        pytest.skip("reset race is characterized on memory")
     source = os.environ.get("HERMES_SOURCE")
     if not source or not (Path(source) / "tools/memory_tool_store.py").is_file():
         pytest.skip("set HERMES_SOURCE to an installed Hermes source tree")
-    assert source is not None
     home = tmp_path / "home"
     home.mkdir()
     env = {"HOME": str(home), "HERMES_HOME": str(home), "PATH": os.defpath,
-           "PYTHONPATH": os.pathsep.join([str(Path(__file__).resolve().parents[1]),
-                                        source, os.environ.get("DREAMING_TEST_DEPS", "")])}
-    result = subprocess.run([sys.executable, __file__, other], env=env, text=True,
-                            capture_output=True, timeout=30)
+           "PYTHONPATH": os.pathsep.join([str(Path(__file__).resolve().parents[1]), source,
+                                         os.environ.get("DREAMING_TEST_DEPS", "")])}
+    result = subprocess.run([sys.executable, __file__, scenario, target], env=env,
+                            text=True, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def _exercise(other):
+def _exercise(scenario, target):
     import asyncio
     import json
     import threading
     from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
 
     from hermes_dreaming import memory_io, paths
     from hermes_dreaming.tools import apply_memory_op
@@ -41,7 +42,7 @@ def _exercise(other):
 
     home = Path(os.environ["HERMES_HOME"])
     assert paths.HERMES_HOME == home
-    mem = home / "memories" / "MEMORY.md"
+    mem = home / "memories" / ("MEMORY.md" if target == "memory" else "USER.md")
     mem.parent.mkdir()
     mem.write_text("- Original.\n", encoding="utf-8")
     paths.DREAMING_DIR.mkdir()
@@ -50,66 +51,90 @@ def _exercise(other):
         "started_at": run_id, "status": "running", "dry_run": False,
         "owner_session_id": "synthetic-owner", "backup_created": False,
     }}), encoding="utf-8")
-    params = {"run_id": run_id, "op": "add", "target": "memory",
+    params = {"run_id": run_id, "op": "add", "target": target,
               "new_text": "- Dreaming entry.", "reason": "Synthetic test.",
               "sources": ["synthetic-session"], "score": 0.99}
+    # Pre-create the real lock inode, as an earlier Hermes write would.
+    with MemoryStore._file_lock(mem):
+        pass
+    ready, proceed, started = threading.Event(), threading.Event(), threading.Event()
+    original_dreaming = memory_io._write_atomic
+    original_hermes = MemoryStore._write_file
+    original_hermes_lock = MemoryStore._file_lock
+    original_dream_lock = apply_memory_op.hermes_target_lock
 
-    if other == "lock_interop":
-        from filelock import FileLock, Timeout
-        lock_path = mem.with_suffix(".md.lock")
-        # Real Hermes flock and filelock contend on the identical inode.
-        with MemoryStore._file_lock(mem):
-            with pytest.raises(Timeout):
-                FileLock(str(lock_path), timeout=0).acquire()
-            # Dreaming nevertheless completes while that lock is held: it uses
-            # its state lock, not the shared MEMORY.md.lock.
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                result = pool.submit(apply_memory_op.handler, params,
-                                     session_id="synthetic-owner").result(timeout=10)
-                assert result["applied"], result
-        with FileLock(str(lock_path), timeout=0):
-            pass
-        return
+    @contextmanager
+    def observed_hermes_lock(path):
+        started.set()
+        with original_hermes_lock(path):
+            yield
 
-    ready, proceed = threading.Event(), threading.Event()
-    original_write = memory_io._write_atomic
+    @contextmanager
+    def observed_dream_lock(path):
+        started.set()
+        with original_dream_lock(path):
+            yield
 
-    def pause_after_read(path, content):
-        assert path == mem
+    MemoryStore._file_lock = staticmethod(observed_hermes_lock)
+    apply_memory_op.hermes_target_lock = observed_dream_lock
+
+    def pause_dreaming(path, content):
         ready.set()
-        assert proceed.wait(10), "test did not release Dreaming"
-        return original_write(path, content)
+        assert proceed.wait(10)
+        return original_dreaming(path, content)
 
-    memory_io._write_atomic = pause_after_read
-    try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(apply_memory_op.handler, params, session_id="synthetic-owner")
-            try:
-                assert ready.wait(10), "Dreaming never reached its write boundary"
-                if other == "memory_store":
-                    result = MemoryStore().add("memory", "Hermes entry.")
-                    assert result["success"], result
-                    assert "Hermes entry." in mem.read_text(encoding="utf-8")
-                else:
-                    from hermes_cli.web_models import MemoryReset
-                    from hermes_cli.web_routers.ops import reset_memory
-                    result = asyncio.run(reset_memory(MemoryReset(target="memory")))
-                    assert result == {"ok": True, "deleted": ["MEMORY.md"]}, result
-                    assert not mem.exists()
-            finally:
-                proceed.set()
-            result = future.result(timeout=10)
-            assert result["applied"], result
-    finally:
-        memory_io._write_atomic = original_write
+    def pause_hermes(path, entries):
+        ready.set()
+        assert proceed.wait(10)
+        return original_hermes(path, entries)
 
+    def dreaming():
+        return apply_memory_op.handler(params, session_id="synthetic-owner")
+
+    def hermes():
+        return MemoryStore().add(target, "Hermes entry.")
+
+    if scenario in ("hermes_waits", "dashboard_reset"):
+        memory_io._write_atomic = pause_dreaming
+        first, second = dreaming, hermes
+    else:
+        MemoryStore._write_file = staticmethod(pause_hermes)
+        first, second = hermes, dreaming
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(first)
+        try:
+            assert ready.wait(10), "first writer did not reach write boundary"
+            inode = mem.with_suffix(".md.lock").stat().st_ino if scenario != "dashboard_reset" else None
+            started.clear()
+            if scenario == "dashboard_reset":
+                from hermes_cli.web_models import MemoryReset
+                from hermes_cli.web_routers.ops import reset_memory
+                result = asyncio.run(reset_memory(MemoryReset(target="memory")))
+                assert result == {"ok": True, "deleted": ["MEMORY.md"]}, result
+                assert not mem.exists()
+                f2 = None
+            else:
+                f2 = pool.submit(second)
+                assert started.wait(10)
+                assert not f2.done(), "second writer did not wait for the first"
+                # Give a non-cooperating writer a chance to finish.
+                threading.Event().wait(0.5)
+                assert not f2.done(), "second writer bypassed target lock"
+        finally:
+            proceed.set()
+        result1 = f1.result(timeout=10)
+        assert result1.get("applied") or result1.get("success"), result1
+        if f2:
+            result2 = f2.result(timeout=10)
+            assert result2.get("applied") or result2.get("success"), result2
+            assert mem.with_suffix(".md.lock").stat().st_ino == inode
     final = mem.read_text(encoding="utf-8")
     assert "- Original." in final and "- Dreaming entry." in final
-    if other == "memory_store":
-        assert "Hermes entry." not in final  # successful concurrent write lost
+    if scenario == "dashboard_reset":
+        assert mem.exists()  # negative regression: reset was silently undone
     else:
-        assert mem.exists()  # successful reset undone by stale Dreaming write
+        assert "Hermes entry." in final
 
 
 if __name__ == "__main__":
-    _exercise(sys.argv[1])
+    _exercise(sys.argv[1], sys.argv[2])

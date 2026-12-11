@@ -41,9 +41,14 @@ consistency blockers below.
 run owned by the caller's session; absent or ownerless runs are rejected. Integration
 paths that do not supply a session ID cannot complete a cycle. Run replacement and
 sidecar/report writes are not transactionally isolated from every concurrent tool
-call; crash recovery is not atomic across state, memory, and audit files. Writers
-outside Dreaming do not take its state lock and can race memory updates. These are
-open blockers, not guarantees of safe operation.
+call; crash recovery is not atomic across state, memory, and audit files. Live
+mutations share the target `.md.lock` with cooperating Hermes MemoryStore writers,
+using POSIX flock; lock files must never be deleted or replaced while writers run.
+This does **not** protect against writers that ignore that lock. In particular,
+the Hermes dashboard reset can delete memory during a Dreaming write and Dreaming
+can silently restore the deleted content. Manual edits and other uncooperative
+writers have the same class of risk. Backups of the other target are not locked.
+These remain blockers: **do not run live**, even if MemoryStore cooperates.
 
 Startup writes `state.json.start-uncertain` before creating pending state. A marker
 entry of any type, including a dangling symlink, blocks new starts, tool
