@@ -1,0 +1,60 @@
+name: Real-image positive plugin install
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/real-image-positive-install
+
+permissions:
+  contents: read
+
+jobs:
+  positive-install:
+    name: Positive install scan on pinned Hermes image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      HERMES_IMAGE: docker.io/nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
+      EXPECTED_REVISION: 1517ae54820aaceea78191ecb349f21ace44060e
+      PLUGIN: sanderio-ops/hermes-dreaming
+    steps:
+      - name: Checkout tested plugin revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ env.EXPECTED_REVISION }}
+          persist-credentials: false
+
+      - name: Verify checkout and install using the real image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
+          test "$(uname -m)" = "aarch64"
+          docker pull "$HERMES_IMAGE"
+          work_home="$(mktemp -d)"
+          trap 'rm -rf "$work_home"' EXIT
+          mkdir -p "$work_home/home"
+          chmod 700 "$work_home/home"
+
+          docker run --rm \
+            --volume "$work_home:/test" \
+            --env HOME=/test/home \
+            --env HERMES_HOME=/test/home/.hermes \
+            "$HERMES_IMAGE" \
+            hermes plugins install "$PLUGIN" --ref "$EXPECTED_REVISION" --no-enable --yes-deps \
+            2>&1 | tee "$work_home/install.log"
+
+          # Require the installer to report a clean security scan and the exact pin.
+          grep -F 'SAFE' "$work_home/install.log"
+          grep -F "$EXPECTED_REVISION" "$work_home/install.log"
+
+          # Read back installed metadata via the same image and isolated HOME.
+          docker run --rm \
+            --volume "$work_home:/test" \
+            --env HOME=/test/home \
+            --env HERMES_HOME=/test/home/.hermes \
+            "$HERMES_IMAGE" hermes plugins list \
+            2>&1 | tee "$work_home/plugins.log"
+          grep -F "$PLUGIN" "$work_home/plugins.log"
+          grep -F "$EXPECTED_REVISION" "$work_home/plugins.log"
