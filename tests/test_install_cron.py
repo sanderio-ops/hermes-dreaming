@@ -16,6 +16,7 @@ job=jobs.list_jobs(include_disabled=True)[0]
 assert 'dreaming_start_run' in job['prompt']
 assert job['enabled_toolsets'] == ['dreaming']
 assert 'Start a live Dreaming cycle' in job['prompt']
+assert 'isolated synthetic data' not in job['prompt']
 '''
     env=os.environ.copy(); env.update(HOME=str(tmp_path), HERMES_HOME=str(tmp_path/'hermes'))
     subprocess.run([sys.executable,'-c',script],env=env,check=True,capture_output=True,text=True,timeout=60)
