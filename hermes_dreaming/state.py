@@ -17,6 +17,7 @@ from .paths import STATE_JSON, RUNS_DIR
 logger = logging.getLogger(__name__)
 
 _STATE_LOCK_TIMEOUT = 10
+_ABANDONED_RUN_AGE_SECONDS = 6 * 60 * 60
 _lock_context = local()
 
 
@@ -70,6 +71,10 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _now_datetime() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _run_record_path(run_ts: str):
     return RUNS_DIR / f"{run_ts.replace(':', '-')}.json"
 
@@ -112,6 +117,55 @@ def _atomic_json(path, data: dict[str, Any]) -> None:
 
 def _write_run_record(run_ts: str, record: dict[str, Any]) -> None:
     _atomic_json(_run_record_path(run_ts), record)
+
+
+def _recover_abandoned_run(state: dict[str, Any]) -> dict[str, Any]:
+    """Fail and clear only a verified, old running run while holding state lock."""
+    current = state.get("current_run")
+    if current is None:
+        return state
+    if not isinstance(current, dict) or current.get("status") != "running":
+        raise RuntimeError("Dreaming run is pending or invalid; manual recovery required")
+    run_id = current.get("id")
+    started_at = current.get("started_at")
+    if (not isinstance(run_id, str) or not run_id or not isinstance(started_at, str)
+            or not isinstance(current.get("owner_session_id"), str) or not current["owner_session_id"]):
+        raise RuntimeError("Dreaming run ownership/timestamp is invalid; manual recovery required")
+    try:
+        started = datetime.fromisoformat(started_at)
+        if started.tzinfo is None:
+            raise ValueError("timestamp lacks timezone")
+        age = (_now_datetime() - started.astimezone(timezone.utc)).total_seconds()
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("Dreaming run timestamp is invalid; manual recovery required") from exc
+    if age < _ABANDONED_RUN_AGE_SECONDS:
+        raise RuntimeError("an active Dreaming run already exists")
+
+    path = _run_record_path(run_id)
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Dreaming run record is missing or corrupt; manual recovery required") from exc
+    recovery_error = {
+        "type": "interrupted", "message": "abandoned run exceeded the six-hour recovery threshold"
+    }
+    if (not isinstance(record, dict) or record.get("id") != run_id
+            or record.get("owner_session_id") != current["owner_session_id"]):
+        raise RuntimeError("Dreaming run record does not match active state; manual recovery required")
+    if record.get("status") == "running":
+        record.update(status="failed", ended_at=_now_iso(), error=recovery_error)
+        _write_run_record(run_id, record)
+    elif record.get("status") == "failed" and record.get("error") == recovery_error:
+        # The record write succeeded previously; retry only the state update.
+        pass
+    else:
+        raise RuntimeError("Dreaming run record does not match active state; manual recovery required")
+    state.pop("current_run", None)
+    state["last_run"] = started_at
+    state["last_summary"] = {"success": False, "dry_run": bool(current.get("dry_run")),
+                              "instructions": current.get("instructions", ""), "error": record["error"]}
+    write(state)
+    return state
 
 
 def _read_sections_for_run(run_ts: str) -> dict[str, str]:
@@ -237,7 +291,7 @@ def start_run(
     }
     state = read()
     if state.get("current_run") is not None:
-        raise RuntimeError("an active Dreaming run already exists")
+        state = _recover_abandoned_run(state)
     # Persist a conservative guard before any state can become running.
     _atomic_json(_start_guard_path(), {"run_id": run_id, "created_at": ts})
     state["current_run"] = {**current, "status": "pending", "started_at": ts}

@@ -65,7 +65,7 @@ def _load_run(runs_dir: Path, run_ts: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def test_start_run_rejects_replacing_active_run(isolated_paths):
-    first = _state.start_run(dry_run=True)
+    first = _state.start_run(dry_run=True, owner_session_id="sess-42")
     with pytest.raises(RuntimeError, match="active"):
         _state.start_run(dry_run=True)
     assert _state.read()["current_run"]["id"] == first
