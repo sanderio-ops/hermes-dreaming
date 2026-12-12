@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 15
     env:
       HERMES_IMAGE: docker.io/nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
-      EXPECTED_REVISION: 60829034a304c322e6abfcb5d8b45464e556e509
+      EXPECTED_REVISION: 66ee29ff1f571604042a2a71a5bb4b930ca2c7e9
       PLUGIN: sanderio-ops/hermes-dreaming
     steps:
       - name: Checkout tested plugin revision
